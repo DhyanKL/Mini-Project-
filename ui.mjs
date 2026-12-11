@@ -74,42 +74,45 @@ export function aboutModel(site,session) {
 
 export function login(site, token, error='',next='',roleChoice='') {
   const coord = site.id === 'coord';
+  const effectiveRole = coord ? roleChoice : 'doctor';
   const nextQuery = next ? '&next='+encodeURIComponent(next) : '';
   const roleUrl = r => '/login?role='+r+nextQuery;
   const roleCard = (r, title, desc) => {
-    const active = roleChoice === r;
+    const active = effectiveRole === r;
     return '<a class="role-card'+(active?' active':'')+'" href="'+esc(roleUrl(r))+'" aria-pressed="'+(active?'true':'false')+'">'+
       '<span class="role-check" aria-hidden="true">'+(active?'✓':'')+'</span>'+
       '<div><strong>'+esc(title)+'</strong><span>'+esc(desc)+'</span></div></a>';
   };
-  const viewerDisclaimer = roleChoice === 'viewer'
+  const viewerDisclaimer = effectiveRole === 'viewer'
     ? '<div class="disclaimer-box" role="note"><strong>Reference disclaimer:</strong> This portal and its case library are for <strong>educational and informational reference only</strong>. They do not provide a medical diagnosis or treatment advice — <strong>you must consult a qualified doctor</strong> for any health concern.</div>'
     : '';
-  const showDoctorHospitalPicker = coord && roleChoice === 'doctor';
-  const showForm = Boolean(error) || (roleChoice !== '' && !showDoctorHospitalPicker);
-  const heading = roleChoice === 'admin' ? 'Administrator sign in'
-    : roleChoice === 'doctor' ? 'Doctor sign in'
-    : roleChoice === 'viewer' ? 'Viewer sign in'
+  const showDoctorHospitalPicker = coord && effectiveRole === 'doctor';
+  const showForm = !coord || Boolean(error) || (effectiveRole !== '' && !showDoctorHospitalPicker);
+  const heading = effectiveRole === 'admin' ? 'Administrator sign in'
+    : effectiveRole === 'doctor' ? 'Doctor sign in'
+    : effectiveRole === 'viewer' ? 'Viewer sign in'
     : 'Choose how to sign in';
   const formHtml = '<form class="'+(showForm?'':'role-hidden')+'" method="post" action="/login">'+csrf(token)+
     (next?'<input type="hidden" name="next" value="'+esc(next)+'">':'')+
-    (roleChoice?'<input type="hidden" name="role" value="'+esc(roleChoice)+'">':'')+
+    (effectiveRole?'<input type="hidden" name="role" value="'+esc(effectiveRole)+'">':'')+
     '<label>Username<input name="username" autocomplete="username" required maxlength="80"></label>'+
     '<label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="200"></label>'+
     '<button class="primary">Sign in</button></form>';
   const doctorPickerHtml = showDoctorHospitalPicker
     ? '<div class="actions"><a class="add-case" href="'+esc(site.doctorLoginUrl)+'">Choose hospital to sign in →</a></div><p class="muted">Doctors sign in at their registered hospital or independent workspace.</p>'
     : '';
-  const viewerGuestLink = roleChoice === 'viewer'
+  const viewerGuestLink = effectiveRole === 'viewer'
     ? '<p><a href="/references">Or browse the public Case Library without signing in →</a></p>'
     : '';
-  const rolePicker = roleChoice === ''
-    ? '<p>Select your role to continue.</p><div class="role-choices" role="group" aria-label="Choose your role">'+
-      roleCard('admin','Admin','Manage hospitals, viewer accounts, and federated training rounds.')+
-      roleCard('doctor','Doctor','Add fictional cases, evaluate symptoms, and see doctors with similar cases.')+
-      roleCard('viewer','Viewer','Read-only reference access to the case library and model metrics.')+
-      '</div>'
-    : '<p><a href="/login'+(next?'?next='+encodeURIComponent(next):'')+'">← Change role</a></p>';
+  const rolePicker = !coord
+    ? '<p>Use your doctor account for this portal.</p>'
+    : effectiveRole === ''
+      ? '<p>Select your role to continue.</p><div class="role-choices" role="group" aria-label="Choose your role">'+
+        roleCard('admin','Admin','Manage hospitals, viewer accounts, and federated training rounds.')+
+        roleCard('doctor','Doctor','Add fictional cases, evaluate symptoms, and see doctors with similar cases.')+
+        roleCard('viewer','Viewer','Read-only reference access to the case library and model metrics.')+
+        '</div>'
+      : '<p><a href="/login'+(next?'?next='+encodeURIComponent(next):'')+'">← Change role</a></p>';
   return page(site,'Sign in','<div class="login-layout"><section class="login-intro"><span class="tag">RareLink academic demo</span><h1>'+esc(site.name)+'</h1><p>'+ (coord ?
     'Manage model rounds across participating hospitals, or sign in as a doctor or viewer.' :
     'Open a fictional case, explore simulated matches and contribute to local model training.')+'</p><div class="motif" aria-hidden="true"><i>+</i><i>+</i><i>+</i></div></section>'+
