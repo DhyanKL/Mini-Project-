@@ -57,8 +57,9 @@ function serve(id) {
   const sessions = new Map();
   const cookieName = 'rarelink_' + id;
   const html = fs.readFileSync(path.join(__dirname,'portal.html'));
-  const port = Number(process.env.RARELINK_PORT || (coordinator ? 4100 : site.port));
-  const host = process.env.RARELINK_HOST || '127.0.0.1';
+  const port = Number(process.env.RARELINK_PORT || (coordinator ? (process.env.PORT || 4100) : site.port));
+  const host = process.env.RARELINK_HOST || (coordinator && process.env.PORT ?'0.0.0.0' : '127.0.0.1');
+  
   function commit(next) {
     fs.writeFileSync(file + '.tmp',JSON.stringify(next),{mode:0o600});
     fs.renameSync(file + '.tmp',file);
