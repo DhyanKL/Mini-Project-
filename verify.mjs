@@ -152,7 +152,12 @@ try {
   assert.match((await hit('cedar','/records',cedar2)).html,/144 fictional training records/);
   assert.equal((await hit('cedar',formPaths[0],post(cedar1,token,{...fictional,action:'save'}))).status,422);
   assert.equal((await hit('cedar',formPaths[0],post(cedar1,token,{...fictional,action:'save',outcome:'1',age:'122'}))).status,422);
-  assert.equal((await hit('cedar',formPaths[0],post(cedar1,token,{...fictional,action:'save',outcome:'3'}))).status,303);
+  assert.equal((await hit('cedar',formPaths[0],post(cedar1,token,{...fictional,sex:'invalid',action:'save',outcome:'3'}))).status,422);
+  const maleEvaluation=await hit('cedar',formPaths[0],post(cedar1,token,{...fictional,sex:'male',action:'evaluate'}));
+  assert.match(maleEvaluation.html,/<option value="male" selected>Male/);
+  assert.match(maleEvaluation.html,/<option value="present" selected>YES/);
+  assert.match(maleEvaluation.html,/<option value="absent" selected>NO/);
+  assert.equal((await hit('cedar',formPaths[0],post(cedar1,token,{...fictional,sex:'female',action:'save',outcome:'3'}))).status,303);
   const records=await hit('cedar','/records',cedar2);
   assert.match(records.html,/145 fictional training records/);
   assert.match(records.html,/None of these target conditions/);
@@ -172,8 +177,9 @@ try {
   const reference=await hit('cedar',referencePath,cedar2);
   assert.equal(reference.status,200);
   assert.match(reference.html,/Fictional case reference/);
+  assert.match(reference.html,/<dt>Sex<\/dt><dd>Female<\/dd>/);
   assert.match(reference.html,/Flagged for review/);
-  assert.match(reference.html,/Persistent cough<\/dt><dd>Present/);
+  assert.match(reference.html,/Persistent cough<\/dt><dd>YES/);
   const savedResult=await hit('cedar',referencePath,post(cedar2,csrf(reference.html)));
   assert.match(savedResult.html,/Simulated match: Cystic fibrosis · Model v0/);
   assert.equal((await hit('cedar',referencePath)).status,303);
@@ -187,7 +193,7 @@ try {
     assert.match(directory.html,/Cedar Grove Hospital/);
     const shared=await hit(id,sharedPath,auth);
     assert.equal(shared.status,200);
-    assert.match(shared.html,/Persistent cough<\/dt><dd>Present/);
+    assert.match(shared.html,/Persistent cough<\/dt><dd>YES/);
     assert.match(shared.html,/Flagged for review/);
     assert.doesNotMatch(shared.html.split('<main')[1],/doctor1|doctor2|Confirm delete|Submit report/);
     assert.equal((await hit(id,sharedPath,post(auth,csrf(shared.html)))).status,404);
@@ -200,7 +206,7 @@ try {
     assert.doesNotMatch(landing.html,/Run federated round|Register a hospital|Register a viewer|Holdout evaluation|doctor1/);
     const publicCase=await hit(id,sharedPath);
     assert.equal(publicCase.status,200);
-    assert.match(publicCase.html,/Persistent cough<\/dt><dd>Present/);
+    assert.match(publicCase.html,/Persistent cough<\/dt><dd>YES/);
     assert.doesNotMatch(publicCase.html,/doctor1|doctor2|Confirm delete|Submit report|Evaluate saved fictional case/);
     assert.equal((await hit(id,sharedPath,{fields:{}})).status,401);
   }
@@ -413,6 +419,12 @@ try {
   const confirmation=await submitRequest(incomplete,hospitalDraft);
   assert.equal(confirmation.status,201);
   assert.match(confirmation.html,/Registration submitted/);
+  const pendingDashboard=await hit('coord','/',adminAfter);
+  assert.match(pendingDashboard.html,/Hospitals awaiting approval \(1\)/);
+  assert.match(pendingDashboard.html,/Hilltop Demo Hospital — Pending approval/);
+  const pendingPicker=await hit('coord','/doctor-login');
+  assert.match(pendingPicker.html,/Only approved hospitals appear below/);
+  assert.doesNotMatch(pendingPicker.html,/<h2>Hilltop Demo Hospital<\/h2>/);
   const duplicate=await submitRequest(await hit('coord','/register'),hospitalDraft);
   assert.equal(duplicate.status,409);
   assert.equal((await hit('coord','/hospital-directory/hospital2',adminAfter)).status,404);
@@ -424,6 +436,9 @@ try {
   assert.equal((await hit('coord','/hospital-requests',post(adminAfter,csrf(queue.html),{requestId,action:'approve'}))).location,'/hospital-requests');
   const approved=await hit('coord','/hospital-requests',adminAfter);
   assert.match(approved.html,/No pending requests/);
+  assert.match((await hit('coord','/doctor-login')).html,/<h2>Hilltop Demo Hospital<\/h2>/);
+  assert.match((await hit('coord','/',adminAfter)).html,/Hilltop Demo Hospital/);
+  assert.doesNotMatch((await hit('coord','/',adminAfter)).html,/Hospitals awaiting approval/);
   assert.match((await hit('coord','/hospital-directory/hospital2',adminAfter)).html,/Hilltop Demo Hospital/);
   ports.hospital2=8302;
   await start('hospital2');
@@ -623,7 +638,18 @@ try {
   }))).status, 303);
   const coordDirAfter = await hit('coord', '/hospital-directory', adminAfter);
   assert.doesNotMatch(coordDirAfter.html, /\/hospital-directory\/hospital3/);
-  console.log('PASS coordinator admin can add/remove hospitals and hospital admin can add/delete doctors');
+  const cedarDirPage = await hit('coord', '/hospital-directory/cedar', adminAfter);
+  assert.match(cedarDirPage.html, /action="\/remove-hospital"/);
+  assert.equal((await hit('coord', '/remove-hospital', post(adminAfter, csrf(cedarDirPage.html), {
+    hospitalId: 'sunrise',
+  }))).status, 303);
+  const dashRemoved = await hit('coord', '/', adminAfter);
+  assert.match(dashRemoved.html, /action="\/restore-hospital"/);
+  assert.equal((await hit('coord', '/restore-hospital', post(adminAfter, csrf(dashRemoved.html), {
+    hospitalId: 'sunrise',
+  }))).status, 303);
+  assert.doesNotMatch((await hit('coord', '/', adminAfter)).html, /action="\/restore-hospital"/);
+  console.log('PASS coordinator admin can add/approve/remove/restore hospitals and hospital admin can add/delete doctors');
 } finally {
   await Promise.all([...processes.keys()].map(stop));
   await rm(data,{recursive:true,force:true,maxRetries:4,retryDelay:150});

@@ -196,6 +196,7 @@ export function chooseDoctorHospital(site,session,hospitals,signingIn=false) {
     'Choose the hospital where you’ll save cases and run predictions.';
   return page(site,title,'<section class="hero compact dashboard-hero"><div><h1>'+title+'</h1><p>'+hint+'</p></div>'+
     '<div class="actions"><a class="add-case" href="'+esc(site.independentUrl)+'">Register independently</a><a class="add-case" href="/register?as=doctor">My hospital isn’t listed</a></div></section>'+
+    '<p class="notice">Only approved hospitals appear below. If you submitted a hospital request, the coordinator administrator must approve it under Hospital requests before doctors can sign in or register there.</p>'+
     (signingIn?'':'<p class="notice">You can register independently without a participating hospital. Your saved fictional cases stay private to your account.</p>')+
     '<div class="grid">'+hospitals.map(hospital=>'<a class="panel card directory-card" href="'+esc(hospital.url)+'"><h2>'+esc(hospital.name)+'</h2><strong>'+
     (signingIn?'Sign in here →':'Register here →')+'</strong></a>').join('')+'</div>',session);
@@ -295,7 +296,8 @@ export function hospitalContact(site,session,hospital,details,{saved=false,error
     '<div class="dashboard-columns"><section class="panel section"><h2>Contact details</h2>'+
     (rows?'<dl class="reference-findings contact-summary">'+rows+'</dl>':'<p>No contact information has been added.</p>')+'</section>'+
     (admin?'<section class="panel section"><h2>Edit contact details</h2><p>Use institutional phone and email contacts. The administrative contact name is visible to administrators.</p>'+
-      '<form class="management-form contact-form" method="post">'+csrf(session.token)+contactInputs(details)+'<button class="primary">Save contact details</button></form></section>':'')+
+      '<form class="management-form contact-form" method="post">'+csrf(session.token)+contactInputs(details)+'<button class="primary">Save contact details</button></form>'+
+      '<details class="delete-case"><summary>Remove hospital</summary><form method="post" action="/remove-hospital">'+csrf(session.token)+'<input type="hidden" name="hospitalId" value="'+esc(hospital.id)+'"><p>Remove '+esc(hospital.name)+' from active federation?</p><button class="secondary">Confirm remove</button></form></details></section>':'')+
     '</div>',session,'directory');
 }
 
@@ -308,7 +310,7 @@ export function home(site, session) {
 const options = (values, selected) => values.map(([v,label])=>
   '<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(label)+'</option>').join('');
 function finding(key, input) {
-  const values = [['unknown','Unknown'],['present','Present'],['absent','Absent']];
+  const values = [['unknown','Unknown'],['present','YES'],['absent','NO']];
   if (labs.includes(key)) values.push(['unmeasured','Not measured']);
   return '<label>'+fields[key]+'<select name="'+key+'">'+options(values,input[key])+'</select></label>';
 }
@@ -377,6 +379,7 @@ export function casePage(site, session, index, {input={}, outcome='', message=''
     '<label>Patient contact info (optional)<input name="patient_contact" maxlength="160" value="'+esc(input.patient_contact ?? '')+'" placeholder="Phone or email, visible only to you"></label>'+
     '</div><p class="muted">Only you (the uploading doctor) can see patient name and contact info. Other doctors and hospitals only see clinical findings.</p></fieldset>'+
     '<fieldset><legend>Symptoms</legend><div class="form-grid">'+ageInput(input)+
+    '<label>Sex<select name="sex">'+options([['unknown','Not specified'],['male','Male'],['female','Female']],input.sex??'unknown')+'</select><span class="muted">Saved with the case; not used by the current prediction model.</span></label>'+
     d.keys.filter(k=>!labs.includes(k)).map(k=>finding(k,input)).join('')+'</div></fieldset>'+
     '<fieldset><legend>Lab Findings</legend><div class="form-grid">'+d.keys.filter(k=>labs.includes(k)).map(k=>finding(k,input)).join('')+'</div></fieldset>'+
     '<details'+(extra.some(k=>input[k] && input[k]!=='unknown')?' open':'')+'><summary>Additional findings</summary><div class="form-grid">'+extra.map(k=>finding(k,input)).join('')+'</div></details>'+
@@ -393,7 +396,8 @@ export const reportReasons = {
   other: 'Other concern',
 };
 
-const findingValues = {present:'Present',absent:'Absent',unknown:'Unknown',unmeasured:'Not measured'};
+const sexLabel = value => ({male:'Male',female:'Female'})[value] ?? 'Not specified';
+const findingValues = {present:'YES',absent:'NO',unknown:'Unknown',unmeasured:'Not measured'};
 const reasonsFor = record => JSON.parse(record.report_reasons).map(reason=>reportReasons[reason]).filter(Boolean);
 
 const caseLink=(hospital,caseId)=>'/references/'+hospital+'/'+caseId;
@@ -502,7 +506,7 @@ export function caseReference(site,session,record,source,result='',saved=false,s
     (reasons.length ? '<div class="notice" role="status"><strong>Flagged for review</strong><br>'+reasons.map(esc).join('<br>')+'</div>' : '')+
     (result ? '<div class="notice result" role="status">'+esc(result)+'</div>' : '')+
     privatePatient+
-    '<div class="form-layout"><section class="panel section"><h2>Symptoms</h2><dl class="reference-findings"><dt>Age</dt><dd>'+esc(p.age===null?'Unknown':p.age+' years')+'</dd>'+
+    '<div class="form-layout"><section class="panel section"><h2>Symptoms</h2><dl class="reference-findings"><dt>Age</dt><dd>'+esc(p.age===null?'Unknown':p.age+' years')+'</dd><dt>Sex</dt><dd>'+sexLabel(p.sex)+'</dd>'+
     findings(Object.keys(fields).filter(key=>!labs.includes(key)))+'</dl><h2>Lab findings</h2><dl class="reference-findings">'+findings(labs)+'</dl></section>'+
     '<aside class="panel section"><h2>Recorded outcome</h2><p>'+esc(labels[record.label])+'</p><p>Fictional record for academic reference.</p>'+
     (source?(session?bookmarkForm(session,source.id,record.id,saved?'remove':'save','case'):
@@ -519,7 +523,7 @@ export function records(site,session,count,rows,notice) {
     '<div class="table-scroll"><table><thead><tr><th scope="col">Case</th><th scope="col">Recorded</th><th scope="col">Doctor</th><th scope="col">Known outcome</th><th scope="col">Recorded findings</th><th scope="col">Actions</th></tr></thead><tbody>'+
     rows.map(r=>{
       const p=JSON.parse(r.profile);
-      const findings=Object.keys(fields).filter(k=>p[k]!=='unknown').map(k=>'<br>'+fields[k]+' · '+esc(p[k]==='unmeasured'?'Not measured':p[k])).join('');
+      const findings=Object.keys(fields).filter(k=>p[k]!=='unknown').map(k=>'<br>'+fields[k]+' · '+esc(findingValues[p[k]]??'Unknown')).join('');
       const flags=reasonsFor(r);
       const owner=r.doctor===session.username;
       const reportForm = '<details class="delete-case"><summary aria-label="Report case '+r.id+'">Report</summary><form method="post" action="/records/'+r.id+'/report">'+csrf(session.token)+
@@ -531,13 +535,13 @@ export function records(site,session,count,rows,notice) {
       const privateInfo = owner && (r.patient_name || r.patient_contact)
         ? '<br><span class="muted">Private patient: '+[r.patient_name, r.patient_contact].filter(Boolean).map(esc).join(' · ')+'</span>'
         : '';
-      return '<tr><td><a href="/records/'+r.id+'">Case #'+r.id+'</a>'+privateInfo+'</td><td>'+esc(r.created)+'</td><td>'+esc(r.doctor)+'</td><td>'+labels[r.label]+'</td><td>Age '+esc(p.age ?? 'unknown')+findings+'</td><td>'+review+action+'</td></tr>';
+      return '<tr><td><a href="/records/'+r.id+'">Case #'+r.id+'</a>'+privateInfo+'</td><td>'+esc(r.created)+'</td><td>'+esc(r.doctor)+'</td><td>'+labels[r.label]+'</td><td>Age '+esc(p.age ?? 'unknown')+' · Sex: '+sexLabel(p.sex)+findings+'</td><td>'+review+action+'</td></tr>';
     }).join('')+
     '</tbody></table></div>' : '<p>'+(site.independent?'The fictional cases you save will appear here.':'Cases you and other doctors at this hospital save will appear here.')+'</p>')+'</section>',session,'records');
 }
 
 const percent = n => (100*n).toFixed(1)+'%';
-export function dashboard(site,session,state,metric,history,status,message,hosted,groups) {
+export function dashboard(site,session,state,metric,history,status,message,hosted,groups,pendingHospitals=[],removedSites=[]) {
   const last = history[0];
   const isAdmin=session.role==='admin';
   const recent=groups.flatMap(({source,rows})=>(rows ?? []).map(record=>({source,record})))
@@ -558,12 +562,15 @@ export function dashboard(site,session,state,metric,history,status,message,hoste
     (isAdmin?'<a href="#dashboard-registration">Registration</a>':'')+'</nav>'+
     (message ? '<div class="notice" role="status">'+esc(message)+'</div>' : '')+
     '<div class="grid stats"><div class="panel"><span>Hospitals online</span><strong>'+status.filter(s=>s.online).length+' / '+status.length+'</strong></div><div class="panel"><span>Completed rounds</span><strong>'+state.version+'</strong></div><div class="panel"><span>Samples in last round</span><strong>'+(last?.count ?? '—')+'</strong></div></div>'+
+    (isAdmin && pendingHospitals.length?'<section class="panel section" aria-label="Pending hospital requests"><h2>Hospitals awaiting approval ('+pendingHospitals.length+')</h2><p>These requests were submitted successfully. They will appear in doctor sign-in and participating hospitals after approval.</p><ul>'+pendingHospitals.map(h=>'<li>'+esc(h.name)+' — Pending approval</li>').join('')+'</ul><a class="add-case" href="/hospital-requests">Review and approve hospital requests</a></section>':'')+
     cases+
     '<section class="panel section anchor-section" id="dashboard-hospitals"><div class="section-heading"><h2>Participating hospitals</h2><a href="/hospital-directory">Hospital directory →</a></div><div class="table-scroll"><table><thead><tr><th scope="col">Hospital</th><th scope="col">Status</th><th scope="col">Local samples</th><th scope="col">Last round</th>'+(isAdmin?'<th scope="col">Actions</th>':'')+'</tr></thead><tbody>'+
     status.map(s=>{
       const removeCol=isAdmin?'<td><details class="delete-case"><summary aria-label="Remove '+esc(s.name)+'">Remove</summary><form method="post" action="/remove-hospital">'+csrf(session.token)+'<input type="hidden" name="hospitalId" value="'+esc(s.id)+'"><p>Remove '+esc(s.name)+' from active federation?</p><button class="secondary">Confirm remove</button></form></details></td>':'';
       return '<tr><td>'+esc(s.name)+(!hosted && s.port>8300?' <a href="http://127.0.0.1:'+s.port+'/login">Open portal</a>':'')+'</td><td><span class="pill '+(s.online?'online':'')+'">'+(s.online?'Online':s.pending?'Pending provisioning':'Unavailable')+'</span></td><td>'+(s.count ?? '—')+'</td><td>'+(last?.updates.find(u=>u.id===s.id)?.count ?? '—')+'</td>'+removeCol+'</tr>';
-    }).join('')+'</tbody></table></div></section>'+
+    }).join('')+'</tbody></table></div>'+
+    (isAdmin && removedSites.length ? '<div class="actions" style="margin-top:14px">'+removedSites.map(s=>'<form method="post" action="/restore-hospital">'+csrf(session.token)+'<input type="hidden" name="hospitalId" value="'+esc(s.id)+'"><button class="secondary">Restore '+esc(s.name)+'</button></form>').join('')+'</div>' : '')+
+    '</section>'+
     '<section class="dashboard-section anchor-section" id="dashboard-model"><h2>Model results</h2><div class="dashboard-columns model-columns"><section class="panel section"><h3>Synthetic holdout evaluation</h3><p>400 separately generated records. Inconclusive results count as misses for the true target class.</p><div class="table-scroll"><table><thead><tr><th scope="col">Disease</th><th scope="col">Support</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead><tbody>'+
     metric.map(m=>'<tr><td>'+m.label+'</td><td>'+m.support+'</td><td>'+percent(m.precision)+'</td><td>'+percent(m.recall)+'</td><td>'+percent(m.f1)+'</td></tr>').join('')+'</tbody></table></div></section>'+
     '<section class="panel section"><h3>Round history</h3><div class="table-scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Completed (UTC)</th><th scope="col">Hospitals</th><th scope="col">Samples</th></tr></thead><tbody>'+

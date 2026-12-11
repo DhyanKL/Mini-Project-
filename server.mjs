@@ -119,7 +119,7 @@ if (isCoordinator) {
   if (index<0 && !isIndependent) {
     const {salt,hash,founder}=localDoctor(dataRoot,id);
     tx(()=>{
-      const added=db.prepare("INSERT OR IGNORE INTO accounts VALUES ('doctor1',?,?)").run(salt,hash);
+      const added=db.prepare("INSERT INTO accounts VALUES ('doctor1',?,?) ON CONFLICT(username) DO UPDATE SET salt=excluded.salt, hash=excluded.hash").run(salt,hash);
       if (added.changes && founder) {
         const {name,email,department}=JSON.parse(founder);
         db.prepare("INSERT INTO user_profiles VALUES ('doctor1',?)").run(name);
@@ -356,7 +356,10 @@ async function dashboard(res,session,message='',status=200) {
   const state = latest();
   const history = db.prepare('SELECT report FROM models WHERE report IS NOT NULL ORDER BY version DESC').all().map(r=>JSON.parse(r.report));
   const groups=await referenceGroups(reachability.filter(peer=>peer.online));
-  return html(res,status,ui.dashboard(site,session,state,metrics(state.weights),history,reachability,message,hosted,groups));
+  const pendingHospitals=db.prepare('SELECT id,name FROM hospital_requests ORDER BY id').all();
+  const removed=removedHospitalIds(db);
+  const removedSites=sites.filter(s=>removed.has(s.id));
+  return html(res,status,ui.dashboard(site,session,state,metrics(state.weights),history,reachability,message,hosted,groups,pendingHospitals,removedSites));
 }
 
 function readContact(hospital) {
@@ -770,6 +773,16 @@ async function portal(req,res) {
         db.prepare('DELETE FROM hospital_contacts WHERE hospital=?').run(hospitalId);
       });
       session.notice='Hospital '+target.name+' removed.';
+      return redirect(res,'/');
+    }
+    if (req.method==='POST' && path==='/restore-hospital') {
+      if (session.role!=='admin') return send(res,403,'Administrator access required.');
+      const hospitalId=(input.hospitalId ?? '').trim();
+      const target=sites.find(s=>s.id===hospitalId);
+      if (!target) return send(res,404,'Hospital not found.');
+      db.prepare('DELETE FROM removed_hospitals WHERE id=?').run(hospitalId);
+      await waitForHospital(target.name);
+      session.notice='Hospital '+target.name+' restored.';
       return redirect(res,'/');
     }
     if (req.method==='POST' && ['/round','/register-hospital'].includes(path)) {

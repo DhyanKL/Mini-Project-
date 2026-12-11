@@ -19,7 +19,9 @@ export const width = 3 + keys.length * 3;
 export function profile(input) {
   const age = input.age ?? '';
   if (age !== '' && (!/^\d{1,3}$/.test(age) || Number(age) > 120)) throw new Error('Enter a whole age from 0 to 120, or leave it blank.');
-  const result = {age: age === '' ? null : Number(age)};
+  const sex = input.sex ?? 'unknown';
+  if (!['male','female','unknown'].includes(sex)) throw new Error('Choose Male, Female or Not specified.');
+  const result = {age: age === '' ? null : Number(age), sex};
   for (const key of keys) {
     const value = input[key] ?? 'unknown';
     if (!['present','absent','unknown', ...(labs.includes(key) ? ['unmeasured'] : [])].includes(value)) {
