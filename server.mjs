@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { sites, diseases, labels, profile, seedCases, train, fedAvg, predictionDetails, metrics, validWeights, similarCases } from './model.mjs';
 import * as ui from './ui.mjs';
 import { allSites, independentPortal, localDoctor, localFederationKey, registeredHospitals, registrySchema, removedHospitalIds } from './registry.mjs';
@@ -395,6 +396,19 @@ function saveContact(hospital,details) {
 }
 
 const validHospitalName=name=>name.length>=3 && name.length<=80 && !/[\x00-\x1f\x7f]/.test(name);
+async function waitForHospital(name) {
+  if (hosted || process.env.RARELINK_MANAGED !== '1') return;
+  const target = activeHospitals().find(h => h.name.toLowerCase() === name.toLowerCase());
+  if (!target) return;
+  for (let i = 0; i < 20; i++) {
+    try {
+      await requestInternal(serviceUrl(target) + '/status', peerKey(target));
+      return;
+    } catch {
+      await wait(200);
+    }
+  }
+}
 const activeHospitals=()=>[...sites.filter(s=>!removedHospitalIds(db).has(s.id)),...registeredHospitals(db)];
 const hospitalExists=name=>activeHospitals().some(peer=>peer.name.toLowerCase()===name.toLowerCase());
 
@@ -714,6 +728,7 @@ async function portal(req,res) {
         if (input.action==='reject') return 'Request rejected.';
         return hosted?'Hospital approved for hosted provisioning.':'Hospital approved. Its portal is starting up and will appear online shortly.';
       });
+      if (input.action==='approve') await waitForHospital(request.name);
       return redirect(res,'/hospital-requests');
     }
     if (path==='/hospital-directory' && req.method==='GET') {
@@ -760,6 +775,7 @@ async function portal(req,res) {
     if (req.method==='POST' && ['/round','/register-hospital'].includes(path)) {
       if (session.role!=='admin') return send(res,403,'Administrator access required.');
       session.notice=path==='/round' ? await runRound() : register(path,input);
+      if (path==='/register-hospital' && input.name) await waitForHospital(input.name.trim());
       return redirect(res,'/');
     }
     return send(res,404,'Page not found.');

@@ -19,7 +19,7 @@ function stop(code=0) {
 function spawnService(id) {
   if (stopping || children.has(id)) return null;
   const child = spawn(process.execPath,['server.mjs',id],{
-    cwd:root,stdio:'inherit',env:{...process.env,RARELINK_MODE:'local',RARELINK_DATA:directory,RARELINK_PORT_OFFSET:'0'},
+    cwd:root,stdio:'inherit',env:{...process.env,RARELINK_MODE:'local',RARELINK_DATA:directory,RARELINK_PORT_OFFSET:'0',RARELINK_MANAGED:'1'},
   });
   children.set(id, child);
   child.on('error',()=>{ if (children.get(id)===child) stop(1); });
@@ -65,7 +65,7 @@ for (let attempt=0; attempt<50 && !stopping; attempt++) {
     console.log('RareLink ready. Coordinator http://127.0.0.1:8100');
     for (const s of members) console.log(s.name+' http://127.0.0.1:'+s.port);
     console.log(independentPortal.name+' http://127.0.0.1:'+independentPortal.port);
-    const timer = setInterval(syncHospitals, 1000);
+    const timer = setInterval(syncHospitals, 400);
     timer.unref();
     break;
   }
