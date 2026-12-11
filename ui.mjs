@@ -123,7 +123,7 @@ export function login(site, token, error='',next='',roleChoice='') {
     doctorPickerHtml+
     formHtml+
     viewerGuestLink+
-    '<div class="auth-alternatives"><a href="'+esc(site.doctorLoginUrl)+'">'+(coord?'Doctor sign-in · Choose hospital':'Sign in at another hospital')+'</a><a href="/register-doctor">Register as a doctor</a><a href="'+esc(site.registrationUrl)+'">Register a hospital</a></div></section></div>');
+    '</section></div>');
 }
 
 export const doctorProfileFields=[
