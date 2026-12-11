@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RareLink</title>
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#f0f5f8;color:#14283d;font:15px/1.5 system-ui,sans-serif}header{background:#10283e;color:white;padding:18px max(5vw,18px);display:flex;justify-content:space-between;align-items:center;gap:12px}header strong{font-size:23px}header small{display:block;color:#b0c8dc}.mark{color:#7ce8d0;margin-right:8px}.pill{background:#e2f7f0;color:#075a4c;border-radius:25px;padding:6px 12px;font-size:12px;font-weight:750}main{max-width:1130px;margin:auto;padding:30px 20px}.hero{background:linear-gradient(110deg,#133c58,#126367);color:white;border-radius:18px;padding:28px}.hero p{color:#dcf2f2;margin-bottom:0}h1{font-size:clamp(26px,4vw,40px);line-height:1.15;margin:0 0 10px}h2{font-size:20px;margin:0 0 12px}.card{background:white;border:1px solid #dce6ed;border-radius:14px;padding:20px;margin-top:15px;min-width:0}.login{max-width:460px;margin:18px auto}.muted,small{color:#51677b}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}.grid b{display:block;font-size:27px}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0}label{display:block;font-size:14px;font-weight:650}input,select,button{font:inherit}input,select{display:block;width:100%;border:1px solid #b6c9d6;border-radius:8px;padding:9px;margin-top:4px;color:#14283d;background:white}button{cursor:pointer;border:0;border-radius:8px;background:#11675e;color:white;padding:10px 15px;font-weight:700}button:disabled{opacity:.55;cursor:default}button.secondary{background:#e7f1f5;color:#18374c}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #378c7f;outline-offset:2px}.stack label{margin-bottom:14px}.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:15px;flex-wrap:wrap}.status{min-height:24px;color:#135c50;margin:12px 0 0}.error{color:#a12a25}ul,ol{padding-left:22px}.history{max-height:250px;overflow:auto}.history li{padding:5px 0}footer{margin-top:22px;color:#51677b;font-size:13px}@media(max-width:620px){.grid,.fields{grid-template-columns:1fr}.hero{padding:20px}}
+</style>
+<header><div><strong><span class="mark" aria-hidden="true">✚</span>RareLink</strong><small>Federated Rare Disease Detection</small></div><span class="pill">Academic simulation</span></header>
+<main>
+<section class="hero"><h1 id="title">RareLink</h1><p id="subtitle">Connecting to portal…</p></section>
+<p id="status" class="status" role="status"></p>
+<section class="card login" id="login" hidden>
+<h2 id="login-title">Sign in</h2>
+<form id="login-form" class="stack">
+<label>Username<input name="username" required autocomplete="username" maxlength="32"></label>
+<label>Password<input name="password" required type="password" autocomplete="current-password" maxlength="128"></label>
+<button>Sign in</button>
+</form>
+</section>
+<div id="dashboard" hidden>
+<div class="bar"><strong id="identity"></strong><button class="secondary" id="logout">Sign out</button></div>
+<div class="grid" id="stats"></div>
+<section class="card" id="doctor" hidden>
+<h2>Add a labeled synthetic case</h2>
+<p class="muted">Enter a fictional historical case with a known outcome so the hospital model can learn from it. The record stays on this hospital service.</p>
+<form id="record-form"><div class="fields" id="fields">
+<label>Age in years<input name="age" type="number" min="0" max="120" step="1" required></label>
+</div><button>Save to hospital dataset</button></form>
+</section>
+<section class="card" id="coordinator" hidden>
+<h2>Federated training</h2>
+<p class="muted">Each round requests local training from the three hospitals and combines their model weights using sample-weighted FedAvg.</p>
+<ul id="nodes"></ul>
+<div class="bar"><button id="round">Run five training rounds</button></div>
+<h2 style="margin-top:20px">Latest results by condition</h2><ul id="diseases"></ul><h2 style="margin-top:20px">Round history</h2>
+<p class="muted">Model evaluation uses 800 held-out simulated cases. Initial results come from the bundled five-round baseline.</p>
+<ol class="history" id="history" reversed></ol><section class="card"><h2>Fictional case explorer</h2><p class="muted">Enter a fictional profile to inspect the simulation model. An uncertain result stays inconclusive.</p><form id="score-form"><div class="fields" id="score-fields"><label>Age in years<input name="age" type="number" min="0" max="120" required></label></div><button>Evaluate fictional profile</button></form><p id="score-result" role="status"></p></section>
+</section>
+</div>
+<details class="card"><summary>Clinical references for modeled findings</summary><p>These associations can overlap across conditions. Clinical diagnosis requires medical evaluation.</p><ul id="references"></ul></details><footer>Use fictional data only. Model results are for academic demonstration.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let portal;
+async function api(path,data) {
+  const options = data === undefined ? {} :
+    {method:'POST',headers:{'Content-Type':'application/json','X-RareLink-Request':'1'},body:JSON.stringify(data)};
+  const response = await fetch('/api/' + path,options);
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(Error(result.error),{status:response.status});
+  return result;
+}
+function status(message,error=false) {
+  $('status').textContent = message;
+  $('status').classList.toggle('error',error);
+}
+async function task(button,action) {
+  button.disabled = true;
+  status('');
+  try { await action(); }
+  catch (error) { status(error.message,true); }
+  finally { button.disabled = false; }
+}
+function showLogin() {
+  $('login').hidden = false;
+  $('dashboard').hidden = true;
+}
+function choice(name,caption,labels,target='fields') {
+  const label = document.createElement('label');
+  label.textContent = caption;
+  const select = document.createElement('select');
+  select.name = name;
+  select.required = true;
+  select.add(new Option('Select…',''));
+  labels.forEach((text,i) => select.add(new Option(text,String(i))));
+  label.append(select);
+  $(target).append(label);
+}
+const pct = value => (100 * value).toFixed(1) + '%';
+function stats(entries) {
+  $('stats').replaceChildren(...entries.map(([caption,value]) => {
+    const card = document.createElement('article');
+    card.className = 'card';
+    const name = document.createElement('small');
+    const number = document.createElement('b');
+    name.textContent = caption;
+    number.textContent = value;
+    card.append(name,number);
+    return card;
+  }));
+}
+function li(text) {
+  const row = document.createElement('li');
+  row.textContent = text;
+  return row;
+}
+async function dashboard() {
+  const data = await api('dashboard');
+  $('login').hidden = true;
+  $('dashboard').hidden = false;
+  $('identity').textContent = portal.coordinator ? 'Coordinator · ' + data.username : 'Doctor · ' + data.username;
+  $('doctor').hidden = portal.coordinator;
+  $('coordinator').hidden = !portal.coordinator;
+  if (!portal.coordinator) {
+    stats([['Local training records',data.count],['Cases entered at this hospital',data.entered],
+      ['Last local training round',data.trainedOn === null ? '—' : data.trainedOn + 1]]);
+    return;
+  }
+  const latest = data.history.at(-1);
+  stats([['Completed rounds',data.history.length],['Macro recall',latest ? pct(latest.metrics.recall) : '—'],
+    ['Macro F1',latest ? pct(latest.metrics.f1) : '—']]);
+  $('nodes').replaceChildren(...data.hospitals.map((name,i) => li(latest ?
+    name + ' · ' + latest.hospitals[i].count + ' samples in the last round' : name + ' · Awaiting first round')));
+  $('history').replaceChildren(...data.history.slice().reverse().map(entry => li(
+    'Round ' + entry.round + ' · Precision ' + pct(entry.metrics.precision) + ' · Recall ' +
+    pct(entry.metrics.recall) + ' · F1 ' + pct(entry.metrics.f1))));
+}
+$('login-form').onsubmit = event => {
+  event.preventDefault();
+  task(event.submitter,async () => {
+    await api('login',Object.fromEntries(new FormData(event.currentTarget || $('login-form'))));
+    $('login-form').reset();
+    await dashboard();
+  });
+};
+$('logout').onclick = () => task($('logout'),async () => {
+  await api('logout',{});
+  $('record-form').reset();
+  showLogin();
+});
+$('record-form').onsubmit = event => {
+  event.preventDefault();
+  const fields = Array.from(new FormData(event.currentTarget), ([key,value]) => [key,value === '2' && key !== 'label' && key !== 'age' ? null : Number(value)]);
+  task(event.submitter,async () => {
+    await api('record',Object.fromEntries(fields));
+    $('record-form').reset();
+    await dashboard();
+    status('Case saved to this hospital. It will be included in the next training round.');
+  });
+};
+$('round').onclick = () => task($('round'),async () => {
+  for (let i=1;i<=5;i++) {
+    status('Training round ' + i + ' of 5…');
+    await new Promise(resolve => setTimeout(resolve,220));
+    await api('round',{});
+    await dashboard();
+  }
+  status('Five rounds complete. The global model is updated.');
+});
+$('score-form').onsubmit = event => {
+  event.preventDefault();
+  const record = Object.fromEntries(Array.from(new FormData(event.currentTarget),([key,value]) =>
+    [key,value === '2' && key !== 'age' ? null : Number(value)]));
+  task(event.submitter,async () => {
+    $('score-result').textContent = '';
+    const result = await api('score',record);
+    $('score-result').textContent = (result.match ? 'Simulated match · ' + result.match : 'Inconclusive simulated match') +
+      (result.reasons.length ? '. Recorded findings that supported this model result · ' + result.reasons.join(', ') : '');
+  });
+};
+(async () => {
+  try {
+    portal = await api('portal');
+    document.title = 'RareLink | ' + portal.name;
+    $('title').textContent = portal.name;
+    $('subtitle').textContent = portal.coordinator ? 'Global model and hospital contributions' : 'Doctor portal and local training records';
+    $('login-title').textContent = portal.coordinator ? 'Coordinator sign-in' : 'Doctor sign-in';
+    const target = portal.coordinator ? 'score-fields' : 'fields';
+    portal.features.forEach(([key,caption]) => choice(key,caption,['Absent','Present','Unknown / not measured'],target));
+    $('references').replaceChildren(...portal.evidence.map(feature => {
+      const row = li(feature.name + ' · ' + feature.classes.map(index => portal.labels[index]).join(', ') + ' ');
+      feature.sources.forEach((url,i) => {
+        const link = document.createElement('a');
+        link.href = url;
+        link.textContent = 'Source ' + (i+1);
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        row.append(link,' ');
+      });
+      return row;
+    }));
+    if (!portal.coordinator) {
+      choice('label','Known synthetic outcome',portal.labels);
+    }
+    await dashboard();
+  } catch (error) {
+    if (error.status === 401 && portal) showLogin();
+    else status(error.message,true);
+  }
+})();
+</script>
+</html>
+
+
+
