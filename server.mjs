@@ -496,24 +496,16 @@ function createDoctorRequest(res,input) {
 }
 
 function register(path,input) {
-  const hospital=path==='/register-hospital';
-  const username=(input.username ?? '').trim().toLowerCase();
   const name=(input.name ?? '').trim();
   const password=input.password ?? '';
-  if (hospital && !validHospitalName(name)) return 'Enter a hospital name of 3–80 characters.';
-  if (!hospital && (!/^[a-z][a-z0-9_-]{2,29}$/.test(username) || username==='admin')) return 'Choose a viewer username of 3–30 letters, numbers, underscores or hyphens.';
-  if ((!hospital || !hosted) && (password.length<8 || password.length>200)) return 'Choose a password of 8–200 characters.';
-  if (!hospital && db.prepare('SELECT 1 FROM viewers WHERE username=?').get(username)) return 'That viewer username already exists.';
-  if (hospital && hospitalExists(name)) return 'That hospital name already exists.';
-  if (hospital && db.prepare('SELECT 1 FROM hospital_requests WHERE name=?').get(name)) return 'Review the pending request for that hospital.';
-  const contact=hospital ? contactDetails(input) : null;
+  if (!validHospitalName(name)) return 'Enter a hospital name of 3–80 characters.';
+  if (!hosted && (password.length<8 || password.length>200)) return 'Choose a password of 8–200 characters.';
+  if (hospitalExists(name)) return 'That hospital name already exists.';
+  if (db.prepare('SELECT 1 FROM hospital_requests WHERE name=?').get(name)) return 'Review the pending request for that hospital.';
+  const contact=contactDetails(input);
   if (contact?.error) return contact.error;
-  const salt=hospital && hosted ? '' : entropy();
+  const salt=hosted ? '' : entropy();
   const hash=salt ? scryptSync(password,salt,64).toString('hex') : '';
-  if (!hospital) {
-    db.prepare('INSERT INTO viewers VALUES (?,?,?)').run(username,salt,hash);
-    return 'Viewer '+username+' registered with read-only access.';
-  }
   const failure=tx(()=>createHospital(name,contact.details,salt,hash));
   if (failure) return failure;
   return hosted ? name+' registered as pending. Hosted provisioning is required.' :
@@ -556,7 +548,7 @@ async function portal(req,res) {
   if (path==='/login' && req.method==='GET') {
     const next=loginDestination(url.searchParams.get('next'));
     const roleParam=url.searchParams.get('role') ?? '';
-    const roleChoice=['admin','doctor','viewer'].includes(roleParam) ? roleParam : '';
+    const roleChoice=['admin','doctor'].includes(roleParam) ? roleParam : '';
     return authenticated ? redirect(res,next) : showLogin(res,'',200,next==='/'?'':next,roleChoice);
   }
   if (path==='/login' && req.method==='POST') {
@@ -575,12 +567,11 @@ async function portal(req,res) {
     if (++rate.count > 12) return send(res,429,'Too many sign-in attempts. Try again in one minute.');
     const username=(input.username ?? '').trim().toLowerCase();
     let account = db.prepare('SELECT * FROM accounts WHERE username=?').get(username);
-    const role=isCoordinator ? (account?'admin':'viewer') : 'doctor';
-    if (role==='viewer') account=db.prepare('SELECT * FROM viewers WHERE username=?').get(username);
+    const role=isCoordinator ? 'admin' : 'doctor';
     const password = input.password ?? '';
     const hash = scryptSync(password,account?.salt ?? 'rarelink-invalid-account',64).toString('hex');
     const next=loginDestination(input.next);
-    const roleChoice=['admin','doctor','viewer'].includes(input.role) ? input.role : '';
+    const roleChoice=['admin','doctor'].includes(input.role) ? input.role : '';
     if (!account || !same(account.hash,hash)) {
       const error=isCoordinator?'Username or password is incorrect. Doctors sign in at their hospital or independent workspace.':
         isIndependent?'Username or password is incorrect for the independent workspace.':
@@ -766,7 +757,7 @@ async function portal(req,res) {
       session.notice='Hospital '+target.name+' removed.';
       return redirect(res,'/');
     }
-    if (req.method==='POST' && ['/round','/register-hospital','/register-viewer'].includes(path)) {
+    if (req.method==='POST' && ['/round','/register-hospital'].includes(path)) {
       if (session.role!=='admin') return send(res,403,'Administrator access required.');
       session.notice=path==='/round' ? await runRound() : register(path,input);
       return redirect(res,'/');

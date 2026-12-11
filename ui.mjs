@@ -36,7 +36,7 @@ export function allOptions(site,session) {
     link('/register-doctor','Register as a doctor','Register with a listed hospital or choose My hospital is not listed.')+
     link(site.independentUrl,'Register without a registered hospital','Create an independent doctor account without waiting for hospital registration.')+
     link(site.registrationUrl,'Register a hospital','Submit hospital contact details and a registration request.')+
-    (!session?link('/login',coordinator?'Coordinator or viewer sign in':'Sign in to this hospital','Use your existing account. Registration passwords require at least 8 characters.'):
+    (!session?link('/login',coordinator?'Coordinator sign in':'Sign in to this hospital','Use your existing account. Registration passwords require at least 8 characters.'):
       link('/profile','My profile','View your account details and change your display name.')+link('/saved','Saved cases','Return to reference cases saved to your personal list.')));
   const clinical=section('Doctor case tools',doctor?
     link('/','Add a case','Choose a condition, enter fictional findings and save a labeled case.')+
@@ -48,10 +48,10 @@ export function allOptions(site,session) {
   const management=coordinator && session ? section('Coordinator tools',
     link('/','Coordinator dashboard','View hospitals, recent fictional cases, model metrics and round history.')+
     link('/hospital-directory','Hospital directory and contacts','View hospital details.'+(admin?' Open a hospital to edit its contacts.':''))+
-    (admin?link('/#dashboard-registration','Register hospitals and viewers','Create hospital or read-only viewer accounts from the dashboard.')+
+    (admin?link('/#dashboard-registration','Register hospitals','Add or remove participating hospitals from the dashboard.')+
     link('/hospital-requests','Review hospital requests','Review and approve pending hospital registrations.')+
     link('/#dashboard-model','Federated training and results','Use Run federated round on the dashboard and review the updated global model.'):'') ):
-    section('Coordinator access',link(site.registrationUrl.replace(/\/register$/,'/login'),'Coordinator sign in','Administrators manage hospitals, viewers and training. Viewers have read-only dashboard access.'));
+    section('Coordinator access',link(site.registrationUrl.replace(/\/register$/,'/login'),'Coordinator sign in','Administrators manage hospitals and federated training.'));
   return page(site,'All options','<section class="hero compact"><h1>All options</h1><p>Your RareLink features in one place. Options that change cases or run predictions require the appropriate account.</p></section><div class="dashboard-columns">'+browse+accounts+clinical+management+'</div>',session,'options');
 }
 
@@ -83,14 +83,10 @@ export function login(site, token, error='',next='',roleChoice='') {
       '<span class="role-check" aria-hidden="true">'+(active?'✓':'')+'</span>'+
       '<div><strong>'+esc(title)+'</strong><span>'+esc(desc)+'</span></div></a>';
   };
-  const viewerDisclaimer = effectiveRole === 'viewer'
-    ? '<div class="disclaimer-box" role="note"><strong>Reference disclaimer:</strong> This portal and its case library are for <strong>educational and informational reference only</strong>. They do not provide a medical diagnosis or treatment advice — <strong>you must consult a qualified doctor</strong> for any health concern.</div>'
-    : '';
   const showDoctorHospitalPicker = coord && effectiveRole === 'doctor';
   const showForm = !coord || Boolean(error) || (effectiveRole !== '' && !showDoctorHospitalPicker);
   const heading = effectiveRole === 'admin' ? 'Administrator sign in'
     : effectiveRole === 'doctor' ? 'Doctor sign in'
-    : effectiveRole === 'viewer' ? 'Viewer sign in'
     : 'Choose how to sign in';
   const formHtml = '<form class="'+(showForm?'':'role-hidden')+'" method="post" action="/login">'+csrf(token)+
     (next?'<input type="hidden" name="next" value="'+esc(next)+'">':'')+
@@ -101,28 +97,22 @@ export function login(site, token, error='',next='',roleChoice='') {
   const doctorPickerHtml = showDoctorHospitalPicker
     ? '<div class="actions"><a class="add-case" href="'+esc(site.doctorLoginUrl)+'">Choose hospital to sign in →</a></div><p class="muted">Doctors sign in at their registered hospital or independent workspace.</p>'
     : '';
-  const viewerGuestLink = effectiveRole === 'viewer'
-    ? '<p><a href="/references">Or browse the public Case Library without signing in →</a></p>'
-    : '';
   const rolePicker = !coord
     ? '<p>Use your doctor account for this portal.</p>'
     : effectiveRole === ''
       ? '<p>Select your role to continue.</p><div class="role-choices" role="group" aria-label="Choose your role">'+
-        roleCard('admin','Admin','Manage hospitals, viewer accounts, and federated training rounds.')+
+        roleCard('admin','Admin','Manage hospitals and federated training rounds.')+
         roleCard('doctor','Doctor','Add fictional cases, evaluate symptoms, and see doctors with similar cases.')+
-        roleCard('viewer','Viewer','Read-only reference access to the case library and model metrics.')+
         '</div>'
       : '<p><a href="/login'+(next?'?next='+encodeURIComponent(next):'')+'">← Change role</a></p>';
   return page(site,'Sign in','<div class="login-layout"><section class="login-intro"><span class="tag">RareLink academic demo</span><h1>'+esc(site.name)+'</h1><p>'+ (coord ?
-    'Manage model rounds across participating hospitals, or sign in as a doctor or viewer.' :
+    'Manage model rounds and participating hospitals, or sign in as a doctor.' :
     'Open a fictional case, explore simulated matches and contribute to local model training.')+'</p><div class="motif" aria-hidden="true"><i>+</i><i>+</i><i>+</i></div></section>'+
     '<section class="panel login"><h2>'+esc(heading)+'</h2>'+
     rolePicker+
-    viewerDisclaimer+
     (error ? '<p class="notice error" role="alert">'+esc(error)+'</p>' : '')+
     doctorPickerHtml+
     formHtml+
-    viewerGuestLink+
     '</section></div>');
 }
 
@@ -451,8 +441,9 @@ export function referenceDirectory(site,session,groups,{query='',outcome='',hosp
     (index<pages?'<a href="'+esc(link(index+1))+'">Next →</a>':'')+'</nav>':'';
   const outages=visibleGroups.filter(group=>group.offline).map(group=>'<p class="notice">'+esc(group.source.name)+' · Hospital temporarily unavailable.</p>').join('');
   const roleBanner = !session
-    ? '<section class="panel role-banner" aria-label="Sign in by role"><div><strong>Sign in to RareLink</strong><p class="muted">Choose whether you are signing in as an Admin, Doctor, or Viewer.</p></div>'+
-      '<div class="role-banner-actions"><a href="/login?role=admin">Admin</a><a href="/login?role=doctor">Doctor</a><a href="/login?role=viewer">Viewer</a></div></section>'
+    ? '<section class="panel role-banner" aria-label="Sign in by role"><div><strong>Sign in to RareLink</strong><p class="muted">Anyone can browse all cases below for reference. Sign in as an Admin or Doctor to manage hospitals or cases.</p></div>'+
+      '<div class="role-banner-actions"><a href="/login?role=admin">Admin</a><a href="/login?role=doctor">Doctor</a></div></section>'+
+      '<div class="disclaimer-box" role="note"><strong>Reference disclaimer:</strong> These cases are for <strong>educational and informational reference only</strong> and do not disclose any sensitive patient information. Always consult a qualified doctor for medical advice or diagnosis.</div>'
     : '';
   return page(site,'Case references','<section class="hero library-hero"><div><h1>Case references</h1><p>Browse saved fictional cases from participating hospitals.</p>'+hint+'</div>'+
     (session?'<a class="hero-link" href="/saved">Saved cases →</a>':'')+'</section>'+
@@ -502,8 +493,12 @@ export function caseReference(site,session,record,source,result='',saved=false,s
       (record.patient_contact ? '<dt>Contact info</dt><dd>'+esc(record.patient_contact)+'</dd>' : '')+
       '</dl></section>'
     : '';
+  const publicDisclaimer = !session
+    ? '<div class="disclaimer-box" role="note"><strong>Reference disclaimer:</strong> This case record is for educational reference only and discloses no sensitive patient details. Always consult a qualified doctor for medical advice or diagnosis.</div>'
+    : '';
   return page(site,'Case #'+record.id,back+
     '<section class="hero compact"><span class="tag">Fictional case reference</span><h1>Case #'+esc(record.id)+'</h1><p>'+esc(attribution)+' · '+esc(record.created)+'</p></section>'+
+    publicDisclaimer+
     (reasons.length ? '<div class="notice" role="status"><strong>Flagged for review</strong><br>'+reasons.map(esc).join('<br>')+'</div>' : '')+
     (result ? '<div class="notice result" role="status">'+esc(result)+'</div>' : '')+
     privatePatient+
@@ -551,13 +546,12 @@ export function dashboard(site,session,state,metric,history,status,message,hoste
     (recent.length ? '<div class="table-scroll"><table><thead><tr><th scope="col">Case</th><th scope="col">Hospital</th><th scope="col">Recorded outcome</th></tr></thead><tbody>'+
     recent.map(({source,record})=>'<tr><td><a href="/references/'+source.id+'/'+esc(record.id)+'">Case #'+esc(record.id)+'</a></td><td>'+esc(source.name)+'</td><td>'+esc(labels[record.label])+'</td></tr>').join('')+
     '</tbody></table></div>' : '<p>No fictional cases are currently available from online hospitals.</p>')+'</section>';
-  const registrations=isAdmin ? '<section class="dashboard-section anchor-section" id="dashboard-registration"><div class="section-heading"><h2>Registration</h2><a href="/hospital-requests">Review hospital requests →</a></div><div class="dashboard-columns"><section class="panel section"><h3>Register a viewer</h3><p>Give someone read-only access to this dashboard and fictional case references.</p>'+
-    '<form class="management-form" method="post" action="/register-viewer">'+csrf(session.token)+'<label>Username<input name="username" required minlength="3" maxlength="30" autocomplete="off"></label><label>Initial password<input type="password" name="password" required minlength="8" maxlength="200" autocomplete="new-password"></label><button class="primary">Register viewer</button></form></section>'+
+  const registrations=isAdmin ? '<section class="dashboard-section anchor-section" id="dashboard-registration"><div class="section-heading"><h2>Hospital management</h2><a href="/hospital-requests">Review hospital requests →</a></div>'+
     '<section class="panel section"><h3>Register a hospital</h3><p>'+(hosted?'Record a request for hosted provisioning.':'Restart the launcher after registration to bring the hospital online.')+'</p>'+
     '<form class="management-form contact-form" method="post" action="/register-hospital">'+csrf(session.token)+'<label>Hospital name<input name="name" required minlength="3" maxlength="80" autocomplete="organization"></label>'+
     (hosted?'':'<label>Initial doctor1 password<input type="password" name="password" required minlength="8" maxlength="200" autocomplete="new-password"></label>')+
     '<details class="registration-contacts"><summary>Contact details <span class="muted">(optional)</span></summary>'+contactInputs()+'</details>'+
-    '<button class="primary">Register hospital</button></form></section></div></section>' : '';
+    '<button class="primary">Register hospital</button></form></section></section>' : '';
   return page(site,'Federation dashboard','<div class="federation-dashboard"><section class="hero dashboard-hero"><div><span class="tag">'+(isAdmin?'Administrator':'Read-only viewer')+'</span><h1>Federation dashboard</h1><p>Fictional cases and synthetic model results</p></div>'+
     (isAdmin?'<form method="post" action="/round">'+csrf(session.token)+'<button class="primary">Run federated round</button></form>':'')+'</section>'+
     '<nav class="dashboard-links" aria-label="Dashboard sections"><a href="#dashboard-cases">Cases</a><a href="#dashboard-hospitals">Hospitals</a><a href="#dashboard-model">Model results</a>'+

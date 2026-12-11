@@ -246,15 +246,10 @@ try {
   const initialDashboard=await hit('coord','/',admin);
   assert.match(initialDashboard.html,/Recent fictional cases/);
   assert.ok(initialDashboard.html.includes(sharedPath));
+  assert.doesNotMatch(initialDashboard.html,/Register a viewer/);
   assert.equal((await hit('coord','/register-viewer',post(admin,csrf(initialDashboard.html),{
     username:'reviewer',password:'viewer-test-password',
-  }))).status,303);
-  const viewer=await login('coord','reviewer','viewer-test-password');
-  const viewerDashboard=await hit('coord','/',viewer);
-  assert.match((await hit('coord','/profile',viewer)).html,/<p>Read-only viewer<\/p>/);
-  assert.ok(viewerDashboard.html.includes(sharedPath));
-  assert.doesNotMatch(viewerDashboard.html,/Run federated round|Register viewer|Register hospital/);
-  assert.equal((await hit('coord',sharedPath,viewer)).status,200);
+  }))).status,404);
   assert.equal((await hit('coord','/hospital-directory')).location,'/login');
   const cedarContact='/hospital-directory/cedar';
   const editContact=await hit('coord',cedarContact,admin);
@@ -265,18 +260,9 @@ try {
   assert.equal((await hit('coord',cedarContact,post(admin,contactToken,{...contact,website:'javascript:alert(1)'}))).status,422);
   assert.equal((await hit('coord',cedarContact,post(admin,contactToken,contact))).location,cedarContact);
   assert.match((await hit('coord',cedarContact,admin)).html,/Demo Administrator/);
-  const contactView=await hit('coord',cedarContact,viewer);
-  assert.match(contactView.html,/\+91 80 5555 0100/);
-  assert.match(contactView.html,/https:\/\/example\.org\/cedar/);
-  assert.doesNotMatch(contactView.html,/Demo Administrator|Save contact details/);
-  const viewerToken=csrf((await hit('coord','/profile',viewer)).html);
-  assert.equal((await hit('coord',cedarContact,post(viewer,viewerToken,contact))).status,403);
   assert.doesNotMatch((await hit('coord',sharedPath)).html,/cedar@example.org|Demo Administrator/);
   console.log('PASS hospital contact validation, administrator-only edits and private directory access');
-  for (const endpoint of ['/round','/register-hospital','/register-viewer']) {
-    assert.equal((await hit('coord',endpoint,post(viewer,viewerToken))).status,403);
-  }
-  console.log('PASS dashboard case browsing, saved-case inference and read-only viewer permissions');
+  console.log('PASS dashboard case browsing and saved-case inference');
   console.log('PASS local peer reports, self-report and duplicate rejection, reviewer privacy');
   assert.match((await hit('lakeside','/records',lake)).html,/192 fictional training records/);
   console.log('PASS ambiguous evaluation, page and outcome independence, no evaluation writes, validated local save');
@@ -431,8 +417,6 @@ try {
   assert.equal(duplicate.status,409);
   assert.equal((await hit('coord','/hospital-directory/hospital2',adminAfter)).status,404);
   assert.equal((await hit('coord','/hospital-requests')).location,'/login');
-  const viewerAfter=await login('coord','reviewer','viewer-test-password');
-  assert.equal((await hit('coord','/hospital-requests',viewerAfter)).status,403);
   const queue=await hit('coord','/hospital-requests',adminAfter);
   assert.match(queue.html,/Hilltop Demo Hospital/);
   assert.ok(!queue.html.includes(credentials.password));
@@ -584,18 +568,17 @@ try {
   assert.doesNotMatch(lakeEvalResult.html, /Private Fictional Patient|98765 43210/);
   console.log('PASS private patient details restricted to uploading doctor and similar-symptom treating doctor details shown');
 
-  // Role-based login selector & viewer disclaimer
+  // Role-based login selector (Admin / Doctor only; Viewer removed) & public reference disclaimer
   const coordHome = await hit('coord', '/');
   assert.match(coordHome.html, /\/login\?role=admin/);
   assert.match(coordHome.html, /\/login\?role=doctor/);
-  assert.match(coordHome.html, /\/login\?role=viewer/);
+  assert.doesNotMatch(coordHome.html, /\/login\?role=viewer/);
+  assert.match(coordHome.html, /Reference disclaimer:/);
+  assert.match(coordHome.html, /must consult a qualified doctor|Always consult a qualified doctor/);
   const coordLogin = await hit('coord', '/login');
   assert.match(coordLogin.html, /Choose how to sign in/);
   assert.match(coordLogin.html, /role-hidden/);
-  const viewerLogin = await hit('coord', '/login?role=viewer');
-  assert.match(viewerLogin.html, /Reference disclaimer:/);
-  assert.match(viewerLogin.html, /must consult a qualified doctor/);
-  assert.doesNotMatch(viewerLogin.html, /role-hidden/);
+  assert.doesNotMatch(coordLogin.html, /\/login\?role=viewer/);
   const doctorChoiceLogin = await hit('coord', '/login?role=doctor');
   assert.match(doctorChoiceLogin.html, /Choose hospital to sign in/);
   assert.doesNotMatch(doctorChoiceLogin.html, /\/login\?role=viewer/);
@@ -605,7 +588,7 @@ try {
   const hospitalLogin = await hit('cedar', '/login');
   assert.match(hospitalLogin.html, /Doctor sign in/);
   assert.doesNotMatch(hospitalLogin.html, /\/login\?role=viewer|role-hidden/);
-  console.log('PASS role-based login selector and viewer disclaimer');
+  console.log('PASS viewer removed, public read-only case browsing with disclaimer, and Admin/Doctor login selector');
 
   // Hospital admin adds and deletes doctors; Coordinator admin removes a hospital
   const managePage = await hit('cedar', '/doctor-requests', cedarDoc1);
@@ -634,9 +617,7 @@ try {
 
   const coordDash = await hit('coord', '/', adminAfter);
   assert.match(coordDash.html, /action="\/remove-hospital"/);
-  assert.equal((await hit('coord', '/remove-hospital', post(viewerAfter, csrf((await hit('coord', '/profile', viewerAfter)).html), {
-    hospitalId: 'hospital3',
-  }))).status, 403);
+  assert.equal((await hit('coord', '/remove-hospital', {fields: {hospitalId: 'hospital3'}})).status, 401);
   assert.equal((await hit('coord', '/remove-hospital', post(adminAfter, csrf(coordDash.html), {
     hospitalId: 'hospital3',
   }))).status, 303);
