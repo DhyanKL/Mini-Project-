@@ -732,6 +732,11 @@ async function portal(req,res) {
         return hosted?'Hospital approved for hosted provisioning.':'Hospital approved. Its portal is starting up and will appear online shortly.';
       });
       if (input.action==='approve') await waitForHospital(request.name);
+      if (input.returnTo==='dashboard') {
+        session.notice=session.requestNotice;
+        delete session.requestNotice;
+        return redirect(res,'/');
+      }
       return redirect(res,'/hospital-requests');
     }
     if (path==='/hospital-directory' && req.method==='GET') {

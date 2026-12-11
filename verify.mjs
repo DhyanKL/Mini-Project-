@@ -421,7 +421,8 @@ try {
   assert.match(confirmation.html,/Registration submitted/);
   const pendingDashboard=await hit('coord','/',adminAfter);
   assert.match(pendingDashboard.html,/Hospitals awaiting approval \(1\)/);
-  assert.match(pendingDashboard.html,/Hilltop Demo Hospital — Pending approval/);
+  assert.match(pendingDashboard.html,/Hilltop Demo Hospital/);
+  assert.match(pendingDashboard.html,/Accept &amp; activate/);
   const pendingPicker=await hit('coord','/doctor-login');
   assert.match(pendingPicker.html,/Only approved hospitals appear below/);
   assert.doesNotMatch(pendingPicker.html,/<h2>Hilltop Demo Hospital<\/h2>/);
