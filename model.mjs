@@ -60,6 +60,30 @@ export function predictionDetails(weights, p) {
   return {prediction, rank, observed, reason};
 }
 
+export function similarCases(target, candidates, {excludeId=null, limit=5}={}) {
+  const presentTarget = keys.filter(k => target[k] === 'present');
+  const observedTarget = keys.filter(k => ['present','absent'].includes(target[k]));
+  if (!observedTarget.length) return [];
+  const matches = [];
+  for (const candidate of candidates) {
+    if (excludeId !== null && candidate.id === excludeId) continue;
+    const p = typeof candidate.profile === 'string' ? JSON.parse(candidate.profile) : candidate.profile;
+    const sharedPresent = presentTarget.filter(k => p[k] === 'present');
+    const sharedObserved = observedTarget.filter(k => p[k] === target[k]);
+    if (presentTarget.length > 0 ? sharedPresent.length === 0 : sharedObserved.length < 2) continue;
+    const unionPresent = new Set([...presentTarget, ...keys.filter(k => p[k] === 'present')]).size;
+    const matchScore = presentTarget.length > 0 ? sharedPresent.length / unionPresent : sharedObserved.length / observedTarget.length;
+    matches.push({
+      ...candidate,
+      sharedSymptoms: sharedPresent.map(k => fields[k]),
+      sharedCount: presentTarget.length > 0 ? sharedPresent.length : sharedObserved.length,
+      matchScore,
+    });
+  }
+  matches.sort((a, b) => b.sharedCount - a.sharedCount || b.matchScore - a.matchScore || b.id - a.id);
+  return matches.slice(0, limit);
+}
+
 export function train(base, records) {
   const weights = base.map(row => row.slice());
   const examples = records.map(({p,y}) => ({x: vector(p),y}));

@@ -544,6 +544,45 @@ try {
   assert.doesNotMatch(independentDashboard.html,/Independent Doctor Workspace/);
   assert.equal((await fetch(localUrl(8200)+'/status',{headers:{authorization:'Bearer local-independent-model'}})).status,401);
   console.log('PASS independent signup, latest-model prediction, private case storage and exclusion from federation');
+
+  // Private patient details & similar-symptom treating doctor details
+  const cedarDoc1 = await login('cedar', 'doctor1', 'doctor1-demo');
+  const cedarDoc2 = await login('cedar', 'doctor2', 'doctor2-demo');
+  const lakeDoc1 = await login('lakeside', 'doctor1', 'doctor1-demo');
+  const cedarFormPage = await hit('cedar', formPaths[0], cedarDoc1);
+  const privateCase = {
+    ...fictional,
+    patient_name: 'Private Fictional Patient',
+    patient_contact: '+91 98765 43210',
+    outcome: '0',
+    action: 'save',
+  };
+  assert.equal((await hit('cedar', formPaths[0], post(cedarDoc1, csrf(cedarFormPage.html), privateCase))).status, 303);
+  const ownerRecords = await hit('cedar', '/records', cedarDoc1);
+  assert.match(ownerRecords.html, /Private Fictional Patient/);
+  assert.match(ownerRecords.html, /\+91 98765 43210/);
+  const ownerCaseId = ownerRecords.html.match(/href="\/records\/(\d+)"/)?.[1];
+  assert.ok(ownerCaseId);
+  const ownerCaseView = await hit('cedar', '/records/' + ownerCaseId, cedarDoc1);
+  assert.match(ownerCaseView.html, /Private Fictional Patient/);
+  assert.match(ownerCaseView.html, /\+91 98765 43210/);
+
+  const colleagueRecords = await hit('cedar', '/records', cedarDoc2);
+  assert.doesNotMatch(colleagueRecords.html, /Private Fictional Patient|98765 43210/);
+  const colleagueCaseView = await hit('cedar', '/records/' + ownerCaseId, cedarDoc2);
+  assert.doesNotMatch(colleagueCaseView.html, /Private Fictional Patient|98765 43210/);
+  const publicRefView = await hit('coord', '/references/cedar/' + ownerCaseId);
+  assert.doesNotMatch(publicRefView.html, /Private Fictional Patient|98765 43210/);
+
+  const lakeEvalPage = await hit('lakeside', '/evaluate', lakeDoc1);
+  const lakeEvalResult = await hit('lakeside', '/evaluate', post(lakeDoc1, csrf(lakeEvalPage.html), {
+    age: '5', cough: 'present', growth: 'present', chloride: 'unknown',
+    weakness: 'unknown', gowers: 'unknown', ck: 'unknown', pain: 'unknown', anemia: 'unknown', swelling: 'unknown',
+  }));
+  assert.match(lakeEvalResult.html, /Doctors who treated similar symptoms/);
+  assert.match(lakeEvalResult.html, /Cedar Demo Doctor|Cedar Grove Hospital/);
+  assert.doesNotMatch(lakeEvalResult.html, /Private Fictional Patient|98765 43210/);
+  console.log('PASS private patient details restricted to uploading doctor and similar-symptom treating doctor details shown');
 } finally {
   await Promise.all([...processes.keys()].map(stop));
   await rm(data,{recursive:true,force:true,maxRetries:4,retryDelay:150});

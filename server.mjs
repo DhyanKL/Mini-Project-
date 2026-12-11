@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { sites, diseases, labels, profile, seedCases, train, fedAvg, predictionDetails, metrics, validWeights } from './model.mjs';
+import { sites, diseases, labels, profile, seedCases, train, fedAvg, predictionDetails, metrics, validWeights, similarCases } from './model.mjs';
 import * as ui from './ui.mjs';
 import { allSites, independentPortal, localDoctor, localFederationKey, registeredHospitals, registrySchema } from './registry.mjs';
 
@@ -126,7 +126,7 @@ if (isCoordinator) {
       }
     });
   }
-  db.exec('CREATE TABLE IF NOT EXISTS cases (id INTEGER PRIMARY KEY, profile TEXT NOT NULL, label INTEGER NOT NULL CHECK(label BETWEEN 0 AND 3), doctor TEXT REFERENCES accounts(username), created TEXT NOT NULL, deleted_at TEXT); CREATE TABLE IF NOT EXISTS cached (id INTEGER PRIMARY KEY CHECK(id=1), checkpoint TEXT NOT NULL);');
+  db.exec('CREATE TABLE IF NOT EXISTS cases (id INTEGER PRIMARY KEY, profile TEXT NOT NULL, label INTEGER NOT NULL CHECK(label BETWEEN 0 AND 3), doctor TEXT REFERENCES accounts(username), created TEXT NOT NULL, deleted_at TEXT, patient_name TEXT, patient_contact TEXT); CREATE TABLE IF NOT EXISTS cached (id INTEGER PRIMARY KEY CHECK(id=1), checkpoint TEXT NOT NULL);');
   db.exec(`CREATE TABLE IF NOT EXISTS case_reports (
     case_id INTEGER NOT NULL REFERENCES cases(id),
     reporter TEXT NOT NULL REFERENCES accounts(username),
@@ -135,9 +135,10 @@ if (isCoordinator) {
     PRIMARY KEY (case_id, reporter)
   );`);
   tx(() => {
-    if (!db.prepare('PRAGMA table_info(cases)').all().some(column => column.name === 'deleted_at')) {
-      db.exec('ALTER TABLE cases ADD COLUMN deleted_at TEXT');
-    }
+    const columns = db.prepare('PRAGMA table_info(cases)').all().map(column => column.name);
+    if (!columns.includes('deleted_at')) db.exec('ALTER TABLE cases ADD COLUMN deleted_at TEXT');
+    if (!columns.includes('patient_name')) db.exec('ALTER TABLE cases ADD COLUMN patient_name TEXT');
+    if (!columns.includes('patient_contact')) db.exec('ALTER TABLE cases ADD COLUMN patient_contact TEXT');
     const initial = db.prepare('INSERT OR IGNORE INTO cached VALUES (1,?)').run(JSON.stringify(demo));
     if (!initial.changes) return;
     const add = db.prepare('INSERT INTO cases (profile,label,created) VALUES (?,?,?)');
@@ -166,6 +167,54 @@ async function referenceGroups(peers) {
 function referencedCase(source,caseId) {
   return source.id===id ? referenceDetail(caseId) :
     requestInternal(serviceUrl(source)+'/references/'+caseId,referenceKey);
+}
+function doctorSummary(username) {
+  const profileRow = db.prepare('SELECT display_name FROM user_profiles WHERE username=?').get(username);
+  const regRow = db.prepare('SELECT email,department FROM doctor_details WHERE username=?').get(username);
+  const optRow = db.prepare('SELECT details FROM optional_doctor_profiles WHERE username=?').get(username);
+  const opt = optRow ? JSON.parse(optRow.details) : {};
+  return {
+    username,
+    name: profileRow?.display_name || username,
+    hospital: site.name,
+    hospitalId: id,
+    department: opt.department || regRow?.department || '',
+    specialty: opt.specialty || '',
+    email: opt.email || regRow?.email || '',
+    mobile: opt.mobile || '',
+  };
+}
+function localSimilarDoctors(targetProfile, {excludeId=null, doctorOnly=null, limit=5}={}) {
+  const rows = db.prepare(
+    'SELECT id,profile,label,doctor,created FROM cases WHERE doctor IS NOT NULL AND deleted_at IS NULL AND (? IS NULL OR doctor=?)'
+  ).all(doctorOnly, doctorOnly);
+  return similarCases(targetProfile, rows, {excludeId, limit}).map(match => ({
+    caseId: match.id,
+    label: match.label,
+    created: match.created,
+    sharedSymptoms: match.sharedSymptoms,
+    sharedCount: match.sharedCount,
+    matchScore: match.matchScore,
+    doctor: doctorSummary(match.doctor),
+  }));
+}
+async function findSimilarDoctors(targetProfile, {excludeLocalId=null, excludeHospitalId=null, doctorOnly=null}={}) {
+  if (isIndependent) return localSimilarDoctors(targetProfile, {excludeId: excludeLocalId, doctorOnly});
+  const local = localSimilarDoctors(targetProfile, {excludeId: excludeHospitalId && excludeHospitalId !== id ? null : excludeLocalId});
+  const peers = members().filter(peer => peer.id !== id);
+  const remoteResults = await Promise.all(peers.map(async peer => {
+    try {
+      const items = await requestInternal(serviceUrl(peer)+'/similar-doctors', referenceKey, {profile: targetProfile});
+      return excludeHospitalId === peer.id && excludeLocalId !== null
+        ? items.filter(item => item.caseId !== excludeLocalId)
+        : items;
+    } catch {
+      return [];
+    }
+  }));
+  return [...local, ...remoteResults.flat()]
+    .sort((a, b) => b.sharedCount - a.sharedCount || b.matchScore - a.matchScore || b.caseId - a.caseId)
+    .slice(0, 6);
 }
 const allowedCount = n => Number.isSafeInteger(n) && n >= 1 && n <= 1000000;
 const validModel = model => model && Number.isSafeInteger(model.version) && model.version >= 0 && validWeights(model.weights);
@@ -564,7 +613,10 @@ async function portal(req,res) {
     const saved=authenticated && Boolean(db.prepare(
       'SELECT 1 FROM saved_references WHERE username=? AND hospital=? AND case_id=?'
     ).get(session.username,source.id,caseId));
-    return html(res,200,ui.caseReference(site,authenticated ? session : null,record,source,'',saved));
+    const similarDoctors = authenticated && session.role === 'doctor'
+      ? await findSimilarDoctors(JSON.parse(record.profile), {excludeLocalId: caseId, excludeHospitalId: source.id, doctorOnly: isIndependent ? session.username : null})
+      : [];
+    return html(res,200,ui.caseReference(site,authenticated ? session : null,record,source,'',saved,similarDoctors));
   }
   if (!authenticated) return req.method==='GET' ? redirect(res,'/login') : send(res,401,'Sign in to this portal.');
   const input = req.method==='POST' ? await form(req) : {};
@@ -711,7 +763,8 @@ async function portal(req,res) {
       return html(res,422,ui.symptomEvaluation(site,session,{input,message:error.message,error:true}));
     }
     const result=await evaluate(p,true);
-    return html(res,200,ui.symptomEvaluation(site,session,{input,message:result.message,result}));
+    const similarDoctors=await findSimilarDoctors(p, {doctorOnly: isIndependent ? session.username : null});
+    return html(res,200,ui.symptomEvaluation(site,session,{input,message:result.message,result,similarDoctors}));
   }
   if (path==='/doctor-requests') {
     if (isIndependent) return send(res,404,'Page not found.');
@@ -743,7 +796,8 @@ async function portal(req,res) {
       (SELECT json_group_array(DISTINCT reason) FROM case_reports WHERE case_id=cases.id) AS report_reasons,
       EXISTS(SELECT 1 FROM case_reports WHERE case_id=cases.id AND reporter=?) AS reported_by_viewer
       FROM cases WHERE doctor IS NOT NULL AND deleted_at IS NULL AND (?=0 OR doctor=?) ORDER BY id DESC`)
-      .all(session.username,Number(isIndependent),session.username);
+      .all(session.username,Number(isIndependent),session.username)
+      .map(row => row.doctor === session.username ? row : {...row, patient_name: null, patient_contact: null});
     const notice=session.caseNotice;
     delete session.caseNotice;
     return html(res,200,ui.records(site,session,isIndependent?rows.length:caseCount(),rows,notice));
@@ -752,13 +806,16 @@ async function portal(req,res) {
   if (viewCase && ['GET','POST'].includes(req.method)) {
     const caseId=Number(viewCase[1]);
     if (!Number.isSafeInteger(caseId) || caseId < 1) return send(res,404,'Case not found.');
-    const record=db.prepare(`SELECT cases.*,
+    const rawRecord=db.prepare(`SELECT cases.*,
       (SELECT json_group_array(DISTINCT reason) FROM case_reports WHERE case_id=cases.id) AS report_reasons
       FROM cases WHERE id=? AND doctor IS NOT NULL AND deleted_at IS NULL AND (?=0 OR doctor=?)`)
       .get(caseId,Number(isIndependent),session.username);
-    if (!record) return send(res,404,'Case not found.');
-    const result=req.method==='POST' ? await evaluate(JSON.parse(record.profile)) : '';
-    return html(res,200,ui.caseReference(site,session,record,undefined,result));
+    if (!rawRecord) return send(res,404,'Case not found.');
+    const record=rawRecord.doctor === session.username ? rawRecord : {...rawRecord, patient_name: null, patient_contact: null};
+    const parsedProfile=JSON.parse(record.profile);
+    const result=req.method==='POST' ? await evaluate(parsedProfile) : '';
+    const similarDoctors=await findSimilarDoctors(parsedProfile, {excludeLocalId: caseId, excludeHospitalId: id, doctorOnly: isIndependent ? session.username : null});
+    return html(res,200,ui.caseReference(site,session,record,undefined,result,false,similarDoctors));
   }
   const deleteCase = path.match(/^\/records\/(\d+)\/delete$/);
   const reportCase = path.match(/^\/records\/(\d+)\/report$/);
@@ -793,27 +850,43 @@ async function portal(req,res) {
   if (req.method==='GET') return html(res,200,ui.casePage(site,session,disease));
   if (req.method!=='POST') return send(res,405,'Method not allowed.');
   let p;
+  const patientName = (input.patient_name ?? '').trim();
+  const patientContact = (input.patient_contact ?? '').trim();
   try {
     p=profile(input);
+    if (patientName.length > 120) throw new Error('Patient name must be 120 characters or fewer.');
+    if (patientContact.length > 160) throw new Error('Patient contact info must be 160 characters or fewer.');
     if (input.action==='save' && !/^[0-3]$/.test(input.outcome ?? '')) throw new Error('Select a known outcome before saving.');
     if (!['save','evaluate'].includes(input.action)) throw new Error('Choose an available action.');
   } catch (error) {
     return html(res,422,ui.casePage(site,session,disease,{input,outcome:input.outcome,error:true,message:error.message}));
   }
   if (input.action==='save') {
-    db.prepare('INSERT INTO cases (profile,label,doctor,created) VALUES (?,?,?,?)')
-      .run(JSON.stringify(p),Number(input.outcome),session.username,new Date().toISOString());
+    db.prepare('INSERT INTO cases (profile,label,doctor,created,patient_name,patient_contact) VALUES (?,?,?,?,?,?)')
+      .run(JSON.stringify(p),Number(input.outcome),session.username,new Date().toISOString(),patientName || null,patientContact || null);
     session.caseNotice='Fictional case saved.';
     return redirect(res,'/records');
   }
   const message=await evaluate(p);
-  return html(res,200,ui.casePage(site,session,disease,{input,outcome:input.outcome,message}));
+  const similarDoctors=await findSimilarDoctors(p, {doctorOnly: isIndependent ? session.username : null});
+  return html(res,200,ui.casePage(site,session,disease,{input,outcome:input.outcome,message,similarDoctors}));
 }
 
 async function federation(req,res) {
   const token=req.headers.authorization;
   if (isCoordinator && req.method==='GET' && req.url==='/model' && same(token,'Bearer '+independentModelKey)) {
     return json(res,200,latest());
+  }
+  if (!isCoordinator && req.url==='/similar-doctors') {
+    if (!same(token,'Bearer '+referenceKey)) return send(res,401,'Unauthorized.');
+    if (req.method!=='POST') return send(res,405,'Method not allowed.');
+    let payload;
+    const raw = await body(req,'application/json');
+    try { payload=JSON.parse(raw); } catch { return send(res,400,'Invalid JSON.'); }
+    if (!payload?.profile || typeof payload.profile !== 'object' || Array.isArray(payload.profile)) {
+      return send(res,400,'Invalid profile.');
+    }
+    return json(res,200,localSimilarDoctors(payload.profile));
   }
   if (!isCoordinator && (req.url==='/references' || req.url.startsWith('/references/'))) {
     if (!same(token,'Bearer '+referenceKey)) return send(res,401,'Unauthorized.');

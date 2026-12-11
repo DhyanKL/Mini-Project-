@@ -260,7 +260,37 @@ function ageInput(input) {
   return '<label>Age in years <span class="muted">(blank means unknown)</span><input type="number" name="age" min="0" max="120" step="1" value="'+esc(input.age)+'"></label>';
 }
 
-export function symptomEvaluation(site,session,{input={},message='',error=false,result=null}={}) {
+function similarDoctorsPanel(matches, {showEmpty=false, independent=false}={}) {
+  if (!matches || !matches.length) {
+    return showEmpty
+      ? '<section class="panel section" aria-label="Doctors with similar cases"><h2>Doctors who treated similar symptoms</h2><p>No saved cases with matching symptoms were found yet.</p></section>'
+      : '';
+  }
+  const rows = matches.map(m => {
+    const doc = m.doctor ?? {};
+    const details = [
+      doc.hospital,
+      doc.department,
+      doc.specialty,
+      doc.email,
+      doc.mobile,
+    ].filter(Boolean).map(esc).join(' · ');
+    const caseHref = independent
+      ? '/records/'+esc(m.caseId)
+      : '/references/'+esc(doc.hospitalId)+'/'+esc(m.caseId);
+    const symptoms = m.sharedSymptoms?.length
+      ? m.sharedSymptoms.map(esc).join(', ')
+      : esc(m.sharedCount)+' matching findings';
+    return '<tr><td><strong>'+esc(doc.name || doc.username || 'Doctor')+'</strong>'+(details ? '<br><span class="muted">'+details+'</span>' : '')+
+      '</td><td>'+esc(labels[m.label])+'</td><td>'+symptoms+'</td><td><a href="'+caseHref+'">Case #'+esc(m.caseId)+'</a></td></tr>';
+  }).join('');
+  return '<section class="panel section" aria-label="Doctors with similar cases"><h2>Doctors who treated similar symptoms</h2>'+
+    '<p>Doctors who previously saved cases with matching or overlapping symptoms.</p>'+
+    '<div class="table-scroll"><table><thead><tr><th scope="col">Treating doctor</th><th scope="col">Condition</th><th scope="col">Matching symptoms</th><th scope="col">Case</th></tr></thead><tbody>'+
+    rows+'</tbody></table></div></section>';
+}
+
+export function symptomEvaluation(site,session,{input={},message='',error=false,result=null,similarDoctors=null}={}) {
   const symptoms=Object.keys(fields).filter(key=>!labs.includes(key));
   return page(site,'Evaluate symptoms','<section class="hero compact"><h1>Evaluate symptoms</h1><p>Enter fictional findings to check for a simulated disease match.</p></section>'+
     (message?'<div class="notice '+(error?'error':'result')+'" role="'+(error?'alert':'status')+'">'+esc(message)+'</div>':'')+
@@ -268,7 +298,8 @@ export function symptomEvaluation(site,session,{input={},message='',error=false,
       '<p>'+esc(result.observed)+' of 9 findings observed · Multiclass logistic regression · '+(result.offline?'Cached checkpoint':'Latest available federated checkpoint')+'</p>'+
       '<div class="table-scroll"><table><thead><tr><th scope="col">Model class</th><th scope="col">Model score</th><th scope="col">Score bar</th></tr></thead><tbody>'+
       result.rank.map(({label,score})=>'<tr><th scope="row">'+esc(labels[label])+'</th><td>'+esc((score*100).toFixed(1))+'%</td><td><meter class="model-score" min="0" max="1" value="'+esc(score)+'" aria-label="'+esc(labels[label])+' model score">'+esc((score*100).toFixed(1))+'%</meter></td></tr>').join('')+
-      '</tbody></table></div><p>Scores compare the model’s four classes. They are not validated probabilities of disease or a diagnosis. This model was trained on synthetic cases.</p></section>':'')+
+      '</tbody></table></div><p>Scores compare the model’s four classes. They are not validated probabilities of disease or a diagnosis. This model was trained on synthetic cases.</p></section>'+
+      similarDoctorsPanel(similarDoctors,{showEmpty:true,independent:site.independent}):'')+
     '<div class="form-layout"><form class="panel case-form" method="post" action="/evaluate">'+csrf(session.token)+
       '<fieldset><legend>Symptoms</legend><div class="form-grid">'+ageInput(input)+symptoms.map(key=>finding(key,input)).join('')+'</div></fieldset>'+
       '<fieldset><legend>Lab findings</legend><div class="form-grid">'+labs.map(key=>finding(key,input)).join('')+'</div></fieldset>'+
@@ -277,12 +308,17 @@ export function symptomEvaluation(site,session,{input={},message='',error=false,
     '<p>Possible matches include cystic fibrosis, Duchenne muscular dystrophy, and sickle cell disease. Uncertain results are shown as Inconclusive.</p><p>Hospital models learn locally from labeled fictional cases. The coordinator combines their weights using sample-weighted FedAvg; subsequent predictions use the updated checkpoint. A prediction alone does not train the model.</p></aside></div>',session,'evaluate');
 }
 
-export function casePage(site, session, index, {input={}, outcome='', message='', error=false}={}) {
+export function casePage(site, session, index, {input={}, outcome='', message='', error=false, similarDoctors=null}={}) {
   const d = diseases[index];
   const extra = Object.keys(fields).filter(k => !d.keys.includes(k));
   return page(site, labels[index], '<a class="back" href="/">← New case</a><section class="hero compact"><span class="tag">Fictional case form</span><h1>'+labels[index]+'</h1><p>Use simulated findings only. All findings are optional for evaluation.</p></section>'+
     (message ? '<div class="notice '+(error?'error':'result')+'" role="'+(error?'alert':'status')+'">'+esc(message)+'</div>' : '')+
+    (similarDoctors!==null ? similarDoctorsPanel(similarDoctors,{showEmpty:true,independent:site.independent}) : '')+
     '<div class="form-layout"><form method="post" class="panel case-form">'+csrf(session.token)+
+    '<fieldset><legend>Patient details (private to you)</legend><div class="form-grid">'+
+    '<label>Patient name (optional)<input name="patient_name" maxlength="120" value="'+esc(input.patient_name ?? '')+'" placeholder="Visible only to you"></label>'+
+    '<label>Patient contact info (optional)<input name="patient_contact" maxlength="160" value="'+esc(input.patient_contact ?? '')+'" placeholder="Phone or email, visible only to you"></label>'+
+    '</div><p class="muted">Only you (the uploading doctor) can see patient name and contact info. Other doctors and hospitals only see clinical findings.</p></fieldset>'+
     '<fieldset><legend>Symptoms</legend><div class="form-grid">'+ageInput(input)+
     d.keys.filter(k=>!labs.includes(k)).map(k=>finding(k,input)).join('')+'</div></fieldset>'+
     '<fieldset><legend>Lab Findings</legend><div class="form-grid">'+d.keys.filter(k=>labs.includes(k)).map(k=>finding(k,input)).join('')+'</div></fieldset>'+
@@ -381,23 +417,32 @@ export function savedCases(site,session,cases) {
   return page(site,'Saved cases','<section class="hero compact dashboard-hero"><div><h1>Saved cases</h1><p>Your private reading list</p></div><a class="add-case" href="/references">Browse cases</a></section>'+content,session,'saved');
 }
 
-export function caseReference(site,session,record,source,result='',saved=false) {
+export function caseReference(site,session,record,source,result='',saved=false,similarDoctors=[]) {
   const p=JSON.parse(record.profile);
   const reasons=reasonsFor(record);
   const findings=keys=>keys.map(key=>'<dt>'+fields[key]+'</dt><dd>'+findingValues[p[key] ?? 'unknown']+'</dd>').join('');
   const back=source ? '<a class="back" href="/references">← Case references</a>' : '<a class="back" href="/records">← Local cases</a>';
   const attribution=source ? source.name : 'Saved by '+record.doctor;
+  const isOwner = !source && session && record.doctor === session.username;
+  const privatePatient = isOwner && (record.patient_name || record.patient_contact)
+    ? '<section class="panel section"><h2>Patient details (private to you)</h2><p>Visible only to you as the uploading doctor.</p><dl class="reference-findings">'+
+      (record.patient_name ? '<dt>Patient name</dt><dd>'+esc(record.patient_name)+'</dd>' : '')+
+      (record.patient_contact ? '<dt>Contact info</dt><dd>'+esc(record.patient_contact)+'</dd>' : '')+
+      '</dl></section>'
+    : '';
   return page(site,'Case #'+record.id,back+
     '<section class="hero compact"><span class="tag">Fictional case reference</span><h1>Case #'+esc(record.id)+'</h1><p>'+esc(attribution)+' · '+esc(record.created)+'</p></section>'+
     (reasons.length ? '<div class="notice" role="status"><strong>Flagged for review</strong><br>'+reasons.map(esc).join('<br>')+'</div>' : '')+
     (result ? '<div class="notice result" role="status">'+esc(result)+'</div>' : '')+
+    privatePatient+
     '<div class="form-layout"><section class="panel section"><h2>Symptoms</h2><dl class="reference-findings"><dt>Age</dt><dd>'+esc(p.age===null?'Unknown':p.age+' years')+'</dd>'+
     findings(Object.keys(fields).filter(key=>!labs.includes(key)))+'</dl><h2>Lab findings</h2><dl class="reference-findings">'+findings(labs)+'</dl></section>'+
     '<aside class="panel section"><h2>Recorded outcome</h2><p>'+esc(labels[record.label])+'</p><p>Fictional record for academic reference.</p>'+
     (source?(session?bookmarkForm(session,source.id,record.id,saved?'remove':'save','case'):
       '<p><a href="/login?next='+encodeURIComponent(caseLink(source.id,record.id))+'">Sign in to save this case</a></p>'):
       '<form class="saved-evaluation" method="post">'+csrf(session.token)+'<button class="primary">Evaluate saved fictional case</button></form>')+
-    '</aside></div>',session,source?'references':'records');
+    '</aside></div>'+
+    (session?.role==='doctor' ? similarDoctorsPanel(similarDoctors,{independent:site.independent}) : ''),session,source?'references':'records');
 }
 
 export function records(site,session,count,rows,notice) {
@@ -416,7 +461,10 @@ export function records(site,session,count,rows,notice) {
         ? '<details class="delete-case"><summary aria-label="Delete case '+r.id+'">Delete</summary><form method="post" action="/records/'+r.id+'/delete">'+csrf(session.token)+'<p>Remove case #'+r.id+' from future training?</p><button class="secondary">Confirm delete</button></form></details>'
         : r.reported_by_viewer ? '<span class="pill">You reported this</span>' : reportForm;
       const review=flags.length ? '<p><strong>Flagged for review</strong><br>'+flags.map(esc).join('<br>')+'</p>' : '';
-      return '<tr><td><a href="/records/'+r.id+'">Case #'+r.id+'</a></td><td>'+esc(r.created)+'</td><td>'+esc(r.doctor)+'</td><td>'+labels[r.label]+'</td><td>Age '+esc(p.age ?? 'unknown')+findings+'</td><td>'+review+action+'</td></tr>';
+      const privateInfo = owner && (r.patient_name || r.patient_contact)
+        ? '<br><span class="muted">Private patient: '+[r.patient_name, r.patient_contact].filter(Boolean).map(esc).join(' · ')+'</span>'
+        : '';
+      return '<tr><td><a href="/records/'+r.id+'">Case #'+r.id+'</a>'+privateInfo+'</td><td>'+esc(r.created)+'</td><td>'+esc(r.doctor)+'</td><td>'+labels[r.label]+'</td><td>Age '+esc(p.age ?? 'unknown')+findings+'</td><td>'+review+action+'</td></tr>';
     }).join('')+
     '</tbody></table></div>' : '<p>'+(site.independent?'The fictional cases you save will appear here.':'Cases you and other doctors at this hospital save will appear here.')+'</p>')+'</section>',session,'records');
 }
