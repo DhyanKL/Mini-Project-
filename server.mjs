@@ -509,7 +509,7 @@ function register(path,input) {
   const failure=tx(()=>createHospital(name,contact.details,salt,hash));
   if (failure) return failure;
   return hosted ? name+' registered as pending. Hosted provisioning is required.' :
-    name+' registered. Restart the Windows launcher, then open the hospital portal from the dashboard and sign in as doctor1.';
+    name+' registered. Its portal is starting up and can be opened from Participating hospitals as doctor1.';
 }
 
 async function portal(req,res) {
@@ -712,7 +712,7 @@ async function portal(req,res) {
         }
         db.prepare('DELETE FROM hospital_requests WHERE id=?').run(requestId);
         if (input.action==='reject') return 'Request rejected.';
-        return hosted?'Hospital approved for hosted provisioning.':'Hospital approved. Restart the Windows launcher to bring its portal online.';
+        return hosted?'Hospital approved for hosted provisioning.':'Hospital approved. Its portal is starting up and will appear online shortly.';
       });
       return redirect(res,'/hospital-requests');
     }

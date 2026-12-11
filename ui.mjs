@@ -547,7 +547,7 @@ export function dashboard(site,session,state,metric,history,status,message,hoste
     recent.map(({source,record})=>'<tr><td><a href="/references/'+source.id+'/'+esc(record.id)+'">Case #'+esc(record.id)+'</a></td><td>'+esc(source.name)+'</td><td>'+esc(labels[record.label])+'</td></tr>').join('')+
     '</tbody></table></div>' : '<p>No fictional cases are currently available from online hospitals.</p>')+'</section>';
   const registrations=isAdmin ? '<section class="dashboard-section anchor-section" id="dashboard-registration"><div class="section-heading"><h2>Hospital management</h2><a href="/hospital-requests">Review hospital requests →</a></div>'+
-    '<section class="panel section"><h3>Register a hospital</h3><p>'+(hosted?'Record a request for hosted provisioning.':'Restart the launcher after registration to bring the hospital online.')+'</p>'+
+    '<section class="panel section"><h3>Register a hospital</h3><p>'+(hosted?'Record a request for hosted provisioning.':'The hospital portal starts automatically after registration.')+'</p>'+
     '<form class="management-form contact-form" method="post" action="/register-hospital">'+csrf(session.token)+'<label>Hospital name<input name="name" required minlength="3" maxlength="80" autocomplete="organization"></label>'+
     (hosted?'':'<label>Initial doctor1 password<input type="password" name="password" required minlength="8" maxlength="200" autocomplete="new-password"></label>')+
     '<details class="registration-contacts"><summary>Contact details <span class="muted">(optional)</span></summary>'+contactInputs()+'</details>'+
