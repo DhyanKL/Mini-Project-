@@ -1,0 +1,29 @@
+{$COORD_HOST} {
+  reverse_proxy coord:8100 {
+    header_up X-RareLink-Client {remote_host}
+  }
+}
+
+{$CEDAR_HOST} {
+  reverse_proxy cedar:8101 {
+    header_up X-RareLink-Client {remote_host}
+  }
+}
+
+{$LAKESIDE_HOST} {
+  reverse_proxy lakeside:8102 {
+    header_up X-RareLink-Client {remote_host}
+  }
+}
+
+{$SUNRISE_HOST} {
+  reverse_proxy sunrise:8103 {
+    header_up X-RareLink-Client {remote_host}
+  }
+}
+
+{$INDEPENDENT_HOST} {
+  reverse_proxy independent:8104 {
+    header_up X-RareLink-Client {remote_host}
+  }
+}

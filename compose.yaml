@@ -1,0 +1,131 @@
+x-rarelink: &rarelink
+  build: .
+  restart: unless-stopped
+  networks: [private]
+services:
+  coord:
+    <<: *rarelink
+    command: ["server.mjs", "coord"]
+    environment:
+      RARELINK_MODE: hosted
+      RARELINK_DATA: /state
+      COORD_PASSWORD: ${COORD_PASSWORD:?Set COORD_PASSWORD}
+      INDEPENDENT_HOST: ${INDEPENDENT_HOST:?Set INDEPENDENT_HOST}
+      INDEPENDENT_MODEL_KEY: ${INDEPENDENT_MODEL_KEY:?Set INDEPENDENT_MODEL_KEY}
+      CEDAR_HOST: ${CEDAR_HOST:?Set CEDAR_HOST}
+      LAKESIDE_HOST: ${LAKESIDE_HOST:?Set LAKESIDE_HOST}
+      SUNRISE_HOST: ${SUNRISE_HOST:?Set SUNRISE_HOST}
+      CASE_REFERENCE_KEY: ${CASE_REFERENCE_KEY:?Set CASE_REFERENCE_KEY}
+      FED_CEDAR_KEY: ${FED_CEDAR_KEY:?Set FED_CEDAR_KEY}
+      FED_LAKESIDE_KEY: ${FED_LAKESIDE_KEY:?Set FED_LAKESIDE_KEY}
+      FED_SUNRISE_KEY: ${FED_SUNRISE_KEY:?Set FED_SUNRISE_KEY}
+    volumes:
+      - coord_data:/state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8100/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+  cedar:
+    <<: *rarelink
+    command: ["server.mjs", "cedar"]
+    environment:
+      RARELINK_MODE: hosted
+      RARELINK_DATA: /state
+      CEDAR_DOCTOR1_PASSWORD: ${CEDAR_DOCTOR1_PASSWORD:?Set CEDAR_DOCTOR1_PASSWORD}
+      INDEPENDENT_HOST: ${INDEPENDENT_HOST:?Set INDEPENDENT_HOST}
+      COORD_HOST: ${COORD_HOST:?Set COORD_HOST}
+      CASE_REFERENCE_KEY: ${CASE_REFERENCE_KEY:?Set CASE_REFERENCE_KEY}
+      CEDAR_DOCTOR2_PASSWORD: ${CEDAR_DOCTOR2_PASSWORD:?Set CEDAR_DOCTOR2_PASSWORD}
+      FED_CEDAR_KEY: ${FED_CEDAR_KEY:?Set FED_CEDAR_KEY}
+    volumes:
+      - cedar_data:/state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8101/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+  lakeside:
+    <<: *rarelink
+    command: ["server.mjs", "lakeside"]
+    environment:
+      RARELINK_MODE: hosted
+      RARELINK_DATA: /state
+      LAKESIDE_DOCTOR1_PASSWORD: ${LAKESIDE_DOCTOR1_PASSWORD:?Set LAKESIDE_DOCTOR1_PASSWORD}
+      INDEPENDENT_HOST: ${INDEPENDENT_HOST:?Set INDEPENDENT_HOST}
+      COORD_HOST: ${COORD_HOST:?Set COORD_HOST}
+      CASE_REFERENCE_KEY: ${CASE_REFERENCE_KEY:?Set CASE_REFERENCE_KEY}
+      LAKESIDE_DOCTOR2_PASSWORD: ${LAKESIDE_DOCTOR2_PASSWORD:?Set LAKESIDE_DOCTOR2_PASSWORD}
+      FED_LAKESIDE_KEY: ${FED_LAKESIDE_KEY:?Set FED_LAKESIDE_KEY}
+    volumes:
+      - lakeside_data:/state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8102/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+  sunrise:
+    <<: *rarelink
+    command: ["server.mjs", "sunrise"]
+    environment:
+      RARELINK_MODE: hosted
+      RARELINK_DATA: /state
+      SUNRISE_DOCTOR1_PASSWORD: ${SUNRISE_DOCTOR1_PASSWORD:?Set SUNRISE_DOCTOR1_PASSWORD}
+      INDEPENDENT_HOST: ${INDEPENDENT_HOST:?Set INDEPENDENT_HOST}
+      COORD_HOST: ${COORD_HOST:?Set COORD_HOST}
+      CASE_REFERENCE_KEY: ${CASE_REFERENCE_KEY:?Set CASE_REFERENCE_KEY}
+      SUNRISE_DOCTOR2_PASSWORD: ${SUNRISE_DOCTOR2_PASSWORD:?Set SUNRISE_DOCTOR2_PASSWORD}
+      FED_SUNRISE_KEY: ${FED_SUNRISE_KEY:?Set FED_SUNRISE_KEY}
+    volumes:
+      - sunrise_data:/state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8103/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+  independent:
+    <<: *rarelink
+    command: ["server.mjs", "independent"]
+    environment:
+      RARELINK_MODE: hosted
+      RARELINK_DATA: /state
+      COORD_HOST: ${COORD_HOST:?Set COORD_HOST}
+      CASE_REFERENCE_KEY: ${CASE_REFERENCE_KEY:?Set CASE_REFERENCE_KEY}
+      INDEPENDENT_MODEL_KEY: ${INDEPENDENT_MODEL_KEY:?Set INDEPENDENT_MODEL_KEY}
+    volumes:
+      - independent_data:/state
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8104/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    networks: [private, edge]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      COORD_HOST: ${COORD_HOST:?Set COORD_HOST}
+      CEDAR_HOST: ${CEDAR_HOST:?Set CEDAR_HOST}
+      LAKESIDE_HOST: ${LAKESIDE_HOST:?Set LAKESIDE_HOST}
+      SUNRISE_HOST: ${SUNRISE_HOST:?Set SUNRISE_HOST}
+      INDEPENDENT_HOST: ${INDEPENDENT_HOST:?Set INDEPENDENT_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - tls_data:/data
+      - gateway_config:/config
+networks:
+  private:
+    internal: true
+  edge:
+volumes:
+  coord_data:
+  cedar_data:
+  lakeside_data:
+  sunrise_data:
+  independent_data:
+  tls_data:
+  gateway_config:
+

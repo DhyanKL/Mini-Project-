@@ -1,0 +1,86 @@
+RareLink - poster objective audit
+Reviewed 11 December 2026
+Source: D:\5th sem\FedRare_Poster_A3_v7.pdf (one page)
+Scope agreed with user: preserve RareLink and meet functional objectives;
+do not replace its stack with Python/TensorFlow/Streamlit.
+
+OBJECTIVES AND EVIDENCE
+
+1. Train a disease classifier without sharing patient data.
+   Met for the federated training protocol using fictional data. Local /train
+   responses contain exactly id, round, version, count and weights. Automated
+   checks verify this schema for all three hospitals. No raw case records are
+   sent through this training response. This is not a formal privacy guarantee.
+   Important exception: the separately requested public fictional case library
+   deliberately shares case details. An app-wide claim that no case data ever
+   leaves a hospital would be false. Do not use real patient data in this app.
+
+2. Simulate three hospital clients, each with a local model.
+   Met: Cedar Grove, Lakeside and Sunrise run separate Node.js services and
+   SQLite databases. Each trains local weights from its current labeled cases.
+   Tests verify that training changes weights and produces different updates
+   across hospitals. Additional registered hospitals can participate.
+
+3. Aggregate local updates into a single global model.
+   Met: coordinator uses sample-count-weighted FedAvg, persists versioned global
+   checkpoints and serves them to hospitals. Tests compare a complete round's
+   checkpoint against the exact expected FedAvg of the three local updates.
+   Existing tests also cover quorum, stale updates, concurrent requests,
+   hospital dropout, cached inference and checkpoint persistence.
+
+4. Predict one of three rare diseases from patient inputs.
+   Met for supported fictional findings: integration tests predict cystic
+   fibrosis, Duchenne muscular dystrophy and sickle cell disease from three
+   example input profiles using a newly aggregated checkpoint.
+   Intentional adaptation: uncertain inputs produce Inconclusive. There is a
+   fourth none-of-these class; the app does not force a disease diagnosis.
+
+5. Provide an interactive web app to demonstrate predictions.
+   Met: authenticated doctors use /evaluate with age, six symptom fields and
+   three lab findings. Results show ranked scores, accessible score bars,
+   explanation, checkpoint version and cached status. Prediction does not save
+   a case or require a known diagnosis label. Existing registration, login,
+   profiles, hospital management and case library functions are preserved.
+
+6. Show clear educational disclaimers with every result.
+   Met: the shared evaluation message says academic demonstration only, not a
+   medical diagnosis or validated risk estimate. The result panel explains that
+   synthetic model scores are not validated disease probabilities. The common
+   page footer also carries a not-a-diagnosis notice.
+
+CHANGES IN THIS AUDIT
+Added accessible score bars and their table heading.
+Added public /about page and navigation link describing the six objectives,
+training, data sharing, implementation, evaluation and limitations.
+Strengthened the common prediction and footer disclaimers.
+Added integration checks for training response contents, independently trained
+weights, exact aggregation, all three target predictions, score bars and notices.
+
+POSTER DIFFERENCES TO DISCLOSE IN YOUR PRESENTATION
+The application is Node.js + SQLite + logistic regression, not Python,
+TensorFlow, NumPy or Streamlit. Inputs are age, symptoms and lab findings, not
+age, sex and race. Scores cover four classes and sum to 100% before rounding;
+they are not three-class percentages. The public fictional case library is a
+separate sharing feature, so the poster's absolute no-data-sharing statement
+must be restricted to the training protocol. Independent doctor records are
+private and excluded from training. Existing hospital registration extends the
+three-client prototype. The original poster has not been altered.
+
+PLANNED EVALUATION / FUTURE SCOPE ARE NOT CLAIMED AS COMPLETED
+Existing dashboard: precision, recall and F1 on 400 synthetic holdout records.
+Not implemented or established: per-client/global accuracy comparison,
+confusion matrix, federated-versus-centralized benchmark, differential privacy,
+secure aggregation, additional disease classes, clinical validation or real
+hospital integration. Richer clinical findings and additional hospital clients
+already exist. No clinical performance or privacy certification is claimed.
+
+VERIFICATION AND RUNNING STATUS
+Run: node verify.mjs from the RareLink folder (Node.js 24).
+All integration assertions reported PASS in isolated temporary databases on test
+ports; existing user databases were not modified by these tests. The test runner
+did not exit after its final PASS line and was interrupted during cleanup, so
+this run does not establish a clean test-process shutdown.
+This verifies code functionality, not reachability from the user's Chrome.
+The earlier normal-port launch had a separate reachability failure. This audit
+does not certify that the user's PowerShell instance has restarted or is live.
+Restart the app to load these source changes, then visit /about or /evaluate.

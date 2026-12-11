@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!model.mjs
+!registry.mjs
+!server.mjs
+!ui.mjs
+!style.css
+!demo-checkpoint.json
