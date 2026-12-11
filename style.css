@@ -99,5 +99,18 @@ label{display:block;font-size:14px;font-weight:650}input,select,button{font:inhe
 .reset-evaluation{margin:0;align-self:center;padding:7px}
 .option-list{padding-left:20px}.option-list li{margin:14px 0}.option-list a{font-weight:650}.option-list p{margin:4px 0;color:var(--muted)}
 .model-score{width:clamp(80px,18vw,240px);height:20px;accent-color:var(--accent)}
+.role-choices{display:grid;gap:10px;margin:14px 0 18px}
+.role-card{display:flex;align-items:flex-start;gap:12px;padding:13px 15px;border:1px solid var(--line);border-radius:12px;text-decoration:none;color:var(--text);background:#fff}
+.role-card:hover,.role-card.active{border-color:var(--accent);background:var(--soft)}
+.role-check{width:18px;height:18px;border:2px solid var(--accent);border-radius:5px;flex:none;margin-top:2px;display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff}
+.role-card.active .role-check{background:var(--accent)}
+.role-card strong{display:block;font-size:15px}
+.role-card span{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.role-hidden{display:none}
+.disclaimer-box{padding:14px 16px;border-radius:11px;border:1px solid #d49b35;background:#fef7e6;color:#5c3d07;margin:14px 0;font-size:14px}
+.role-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;margin-bottom:16px}
+.role-banner-actions{display:flex;flex-wrap:wrap;gap:8px}
+.role-banner-actions a{display:inline-block;padding:8px 14px;border-radius:9px;border:1px solid var(--line);text-decoration:none;font-weight:650;font-size:14px;color:var(--accent);background:#fff}
+.role-banner-actions a:hover{border-color:var(--accent);background:var(--soft)}
 @media(max-width:480px){.auth-links{gap:4px;flex-wrap:wrap;justify-content:flex-end}.register-link{padding-inline:5px;font-size:12px}.auth-links .account-link{padding-inline:4px}}
 

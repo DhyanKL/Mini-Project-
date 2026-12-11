@@ -583,6 +583,22 @@ try {
   assert.match(lakeEvalResult.html, /Cedar Demo Doctor|Cedar Grove Hospital/);
   assert.doesNotMatch(lakeEvalResult.html, /Private Fictional Patient|98765 43210/);
   console.log('PASS private patient details restricted to uploading doctor and similar-symptom treating doctor details shown');
+
+  // Role-based login selector & viewer disclaimer
+  const coordHome = await hit('coord', '/');
+  assert.match(coordHome.html, /\/login\?role=admin/);
+  assert.match(coordHome.html, /\/login\?role=doctor/);
+  assert.match(coordHome.html, /\/login\?role=viewer/);
+  const coordLogin = await hit('coord', '/login');
+  assert.match(coordLogin.html, /Choose how to sign in/);
+  assert.match(coordLogin.html, /role-hidden/);
+  const viewerLogin = await hit('coord', '/login?role=viewer');
+  assert.match(viewerLogin.html, /Reference disclaimer:/);
+  assert.match(viewerLogin.html, /must consult a qualified doctor/);
+  assert.doesNotMatch(viewerLogin.html, /role-hidden/);
+  const doctorChoiceLogin = await hit('coord', '/login?role=doctor');
+  assert.match(doctorChoiceLogin.html, /Choose hospital to sign in/);
+  console.log('PASS role-based login selector and viewer disclaimer');
 } finally {
   await Promise.all([...processes.keys()].map(stop));
   await rm(data,{recursive:true,force:true,maxRetries:4,retryDelay:150});

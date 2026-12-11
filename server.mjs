@@ -329,11 +329,11 @@ setInterval(() => {
 
 const loginDestination=value=>/^\/references\/[a-z][a-z0-9]*\/[1-9]\d{0,15}$/.test(value ?? '') ? value : '/';
 
-function showLogin(res,error='',code=200,next='') {
+function showLogin(res,error='',code=200,next='',roleChoice='') {
   if (loginTokens.size >= 5000) return send(res,503,'Try again shortly.');
   const token = entropy();
   loginTokens.set(token,{expires:Date.now()+600000});
-  return html(res,code,ui.login(site,token,error,next),{'set-cookie':cookie(loginCookie,token,600)});
+  return html(res,code,ui.login(site,token,error,next,roleChoice),{'set-cookie':cookie(loginCookie,token,600)});
 }
 
 function showRegistration(res,draft={},error='',status=200) {
@@ -554,7 +554,9 @@ async function portal(req,res) {
   }
   if (path==='/login' && req.method==='GET') {
     const next=loginDestination(url.searchParams.get('next'));
-    return authenticated ? redirect(res,next) : showLogin(res,'',200,next==='/'?'':next);
+    const roleParam=url.searchParams.get('role') ?? '';
+    const roleChoice=['admin','doctor','viewer'].includes(roleParam) ? roleParam : '';
+    return authenticated ? redirect(res,next) : showLogin(res,'',200,next==='/'?'':next,roleChoice);
   }
   if (path==='/login' && req.method==='POST') {
     const input = await form(req);
@@ -577,11 +579,12 @@ async function portal(req,res) {
     const password = input.password ?? '';
     const hash = scryptSync(password,account?.salt ?? 'rarelink-invalid-account',64).toString('hex');
     const next=loginDestination(input.next);
+    const roleChoice=['admin','doctor','viewer'].includes(input.role) ? input.role : '';
     if (!account || !same(account.hash,hash)) {
       const error=isCoordinator?'Username or password is incorrect. Doctors sign in at their hospital or independent workspace.':
         isIndependent?'Username or password is incorrect for the independent workspace.':
         'Username or password is incorrect for this hospital. A new doctor account must be approved before it can sign in.';
-      return showLogin(res,error,401,next==='/'?'':next);
+      return showLogin(res,error,401,next==='/'?'':next,roleChoice);
     }
     attempts.delete(client);
     sessions.delete(sid);

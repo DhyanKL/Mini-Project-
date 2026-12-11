@@ -72,14 +72,52 @@ export function aboutModel(site,session) {
     '<p>All four class scores sum to 100% before rounding. They are model outputs, not calibrated disease probabilities. Predictions do not save cases or automatically train the model.</p></section>',session,'about');
 }
 
-export function login(site, token, error='',next='') {
-  return page(site,'Sign in','<div class="login-layout"><section class="login-intro"><span class="tag">RareLink academic demo</span><h1>'+esc(site.name)+'</h1><p>'+ (site.id==='coord' ?
-    'Manage model rounds across three participating hospitals and review synthetic holdout results.' :
+export function login(site, token, error='',next='',roleChoice='') {
+  const coord = site.id === 'coord';
+  const nextQuery = next ? '&next='+encodeURIComponent(next) : '';
+  const roleUrl = r => '/login?role='+r+nextQuery;
+  const roleCard = (r, title, desc) => {
+    const active = roleChoice === r;
+    return '<a class="role-card'+(active?' active':'')+'" href="'+esc(roleUrl(r))+'" aria-pressed="'+(active?'true':'false')+'">'+
+      '<span class="role-check" aria-hidden="true">'+(active?'✓':'')+'</span>'+
+      '<div><strong>'+esc(title)+'</strong><span>'+esc(desc)+'</span></div></a>';
+  };
+  const viewerDisclaimer = roleChoice === 'viewer'
+    ? '<div class="disclaimer-box" role="note"><strong>Reference disclaimer:</strong> This portal and its case library are for <strong>educational and informational reference only</strong>. They do not provide a medical diagnosis or treatment advice — <strong>you must consult a qualified doctor</strong> for any health concern.</div>'
+    : '';
+  const showDoctorHospitalPicker = coord && roleChoice === 'doctor';
+  const showForm = Boolean(error) || (roleChoice !== '' && !showDoctorHospitalPicker);
+  const heading = roleChoice === 'admin' ? 'Administrator sign in'
+    : roleChoice === 'doctor' ? 'Doctor sign in'
+    : roleChoice === 'viewer' ? 'Viewer sign in'
+    : 'Choose how to sign in';
+  const formHtml = '<form class="'+(showForm?'':'role-hidden')+'" method="post" action="/login">'+csrf(token)+
+    (next?'<input type="hidden" name="next" value="'+esc(next)+'">':'')+
+    (roleChoice?'<input type="hidden" name="role" value="'+esc(roleChoice)+'">':'')+
+    '<label>Username<input name="username" autocomplete="username" required maxlength="80"></label>'+
+    '<label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="200"></label>'+
+    '<button class="primary">Sign in</button></form>';
+  const doctorPickerHtml = showDoctorHospitalPicker
+    ? '<div class="actions"><a class="add-case" href="'+esc(site.doctorLoginUrl)+'">Choose hospital to sign in →</a></div><p class="muted">Doctors sign in at their registered hospital or independent workspace.</p>'
+    : '';
+  const viewerGuestLink = roleChoice === 'viewer'
+    ? '<p><a href="/references">Or browse the public Case Library without signing in →</a></p>'
+    : '';
+  return page(site,'Sign in','<div class="login-layout"><section class="login-intro"><span class="tag">RareLink academic demo</span><h1>'+esc(site.name)+'</h1><p>'+ (coord ?
+    'Manage model rounds across participating hospitals, or sign in as a doctor or viewer.' :
     'Open a fictional case, explore simulated matches and contribute to local model training.')+'</p><div class="motif" aria-hidden="true"><i>+</i><i>+</i><i>+</i></div></section>'+
-    '<section class="panel login"><h2>'+ (site.id==='coord'?'Administrator or viewer sign in':'Doctor sign in') +'</h2><p>Use your account for this portal.</p>'+
+    '<section class="panel login"><h2>'+esc(heading)+'</h2><p>Select your role to continue.</p>'+
+    '<div class="role-choices" role="group" aria-label="Choose your role">'+
+    roleCard('admin','Admin','Manage hospitals, viewer accounts, and federated training rounds.')+
+    roleCard('doctor','Doctor','Add fictional cases, evaluate symptoms, and see doctors with similar cases.')+
+    roleCard('viewer','Viewer','Read-only reference access to the case library and model metrics.')+
+    '</div>'+
+    viewerDisclaimer+
     (error ? '<p class="notice error" role="alert">'+esc(error)+'</p>' : '')+
-    '<form method="post" action="/login">'+csrf(token)+(next?'<input type="hidden" name="next" value="'+esc(next)+'">':'')+'<label>Username<input name="username" autocomplete="username" required maxlength="80"></label><label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="200"></label><button class="primary">Sign in</button></form>'+
-    '<div class="auth-alternatives"><a href="'+esc(site.doctorLoginUrl)+'">'+(site.id==='coord'?'Doctor sign-in · Choose hospital':'Sign in at another hospital')+'</a><a href="/register-doctor">Register as a doctor</a><a href="'+esc(site.registrationUrl)+'">Register a hospital</a></div></section></div>');
+    doctorPickerHtml+
+    formHtml+
+    viewerGuestLink+
+    '<div class="auth-alternatives"><a href="'+esc(site.doctorLoginUrl)+'">'+(coord?'Doctor sign-in · Choose hospital':'Sign in at another hospital')+'</a><a href="/register-doctor">Register as a doctor</a><a href="'+esc(site.registrationUrl)+'">Register a hospital</a></div></section></div>');
 }
 
 export const doctorProfileFields=[
@@ -383,8 +421,13 @@ export function referenceDirectory(site,session,groups,{query='',outcome='',hosp
     (index>1?'<a href="'+esc(link(index-1))+'">← Previous</a>':'')+'<span>Page '+index+' of '+pages+'</span>'+
     (index<pages?'<a href="'+esc(link(index+1))+'">Next →</a>':'')+'</nav>':'';
   const outages=visibleGroups.filter(group=>group.offline).map(group=>'<p class="notice">'+esc(group.source.name)+' · Hospital temporarily unavailable.</p>').join('');
+  const roleBanner = !session
+    ? '<section class="panel role-banner" aria-label="Sign in by role"><div><strong>Sign in to RareLink</strong><p class="muted">Choose whether you are signing in as an Admin, Doctor, or Viewer.</p></div>'+
+      '<div class="role-banner-actions"><a href="/login?role=admin">Admin</a><a href="/login?role=doctor">Doctor</a><a href="/login?role=viewer">Viewer</a></div></section>'
+    : '';
   return page(site,'Case references','<section class="hero library-hero"><div><h1>Case references</h1><p>Browse saved fictional cases from participating hospitals.</p>'+hint+'</div>'+
     (session?'<a class="hero-link" href="/saved">Saved cases →</a>':'')+'</section>'+
+    roleBanner+
     '<nav class="hospital-shortcuts" aria-label="Browse by hospital">'+shortcuts+'</nav>'+
     '<div class="catalog-layout"><aside class="panel catalog-filters"><h2>Filter cases</h2>'+
     '<form class="catalog-filter" method="get" action="/references">'+(query?'<input type="hidden" name="q" value="'+esc(query)+'">':'')+
