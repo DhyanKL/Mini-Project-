@@ -103,15 +103,18 @@ export function login(site, token, error='',next='',roleChoice='') {
   const viewerGuestLink = roleChoice === 'viewer'
     ? '<p><a href="/references">Or browse the public Case Library without signing in →</a></p>'
     : '';
+  const rolePicker = roleChoice === ''
+    ? '<p>Select your role to continue.</p><div class="role-choices" role="group" aria-label="Choose your role">'+
+      roleCard('admin','Admin','Manage hospitals, viewer accounts, and federated training rounds.')+
+      roleCard('doctor','Doctor','Add fictional cases, evaluate symptoms, and see doctors with similar cases.')+
+      roleCard('viewer','Viewer','Read-only reference access to the case library and model metrics.')+
+      '</div>'
+    : '<p><a href="/login'+(next?'?next='+encodeURIComponent(next):'')+'">← Change role</a></p>';
   return page(site,'Sign in','<div class="login-layout"><section class="login-intro"><span class="tag">RareLink academic demo</span><h1>'+esc(site.name)+'</h1><p>'+ (coord ?
     'Manage model rounds across participating hospitals, or sign in as a doctor or viewer.' :
     'Open a fictional case, explore simulated matches and contribute to local model training.')+'</p><div class="motif" aria-hidden="true"><i>+</i><i>+</i><i>+</i></div></section>'+
-    '<section class="panel login"><h2>'+esc(heading)+'</h2><p>Select your role to continue.</p>'+
-    '<div class="role-choices" role="group" aria-label="Choose your role">'+
-    roleCard('admin','Admin','Manage hospitals, viewer accounts, and federated training rounds.')+
-    roleCard('doctor','Doctor','Add fictional cases, evaluate symptoms, and see doctors with similar cases.')+
-    roleCard('viewer','Viewer','Read-only reference access to the case library and model metrics.')+
-    '</div>'+
+    '<section class="panel login"><h2>'+esc(heading)+'</h2>'+
+    rolePicker+
     viewerDisclaimer+
     (error ? '<p class="notice error" role="alert">'+esc(error)+'</p>' : '')+
     doctorPickerHtml+

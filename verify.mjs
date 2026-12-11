@@ -598,6 +598,10 @@ try {
   assert.doesNotMatch(viewerLogin.html, /role-hidden/);
   const doctorChoiceLogin = await hit('coord', '/login?role=doctor');
   assert.match(doctorChoiceLogin.html, /Choose hospital to sign in/);
+  assert.doesNotMatch(doctorChoiceLogin.html, /\/login\?role=viewer/);
+  const adminChoiceLogin = await hit('coord', '/login?role=admin');
+  assert.match(adminChoiceLogin.html, /Administrator sign in/);
+  assert.doesNotMatch(adminChoiceLogin.html, /\/login\?role=viewer/);
   console.log('PASS role-based login selector and viewer disclaimer');
 } finally {
   await Promise.all([...processes.keys()].map(stop));
