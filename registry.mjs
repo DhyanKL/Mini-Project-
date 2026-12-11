@@ -11,7 +11,15 @@ export const registrySchema = `CREATE TABLE IF NOT EXISTS hospitals (
   name TEXT NOT NULL,
   salt TEXT NOT NULL,
   doctor_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS removed_hospitals (
+  id TEXT PRIMARY KEY
 )`;
+
+export function removedHospitalIds(db) {
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='removed_hospitals' AND type='table'").get()) return new Set();
+  return new Set(db.prepare('SELECT id FROM removed_hospitals').all().map(row => row.id));
+}
 
 export function registeredHospitals(db) {
   return db.prepare('SELECT slot,id,name FROM hospitals ORDER BY slot').all().map(row=>({
@@ -21,12 +29,13 @@ export function registeredHospitals(db) {
 
 export function localRegistry(data) {
   const path=resolve(data,'coord','rarelink.sqlite');
-  if (!existsSync(path)) return [];
+  if (!existsSync(path)) return {hospitals:[], removed:new Set()};
   const database=new DatabaseSync(path,{readOnly:true});
   try {
     database.exec('PRAGMA busy_timeout=3000;');
-    if (!database.prepare("SELECT 1 FROM sqlite_master WHERE name='hospitals' AND type='table'").get()) return [];
-    return registeredHospitals(database);
+    const hospitals = database.prepare("SELECT 1 FROM sqlite_master WHERE name='hospitals' AND type='table'").get()
+      ? registeredHospitals(database) : [];
+    return {hospitals, removed:removedHospitalIds(database)};
   } finally {
     database.close();
   }
@@ -43,5 +52,8 @@ export function localDoctor(data,id) {
   }
 }
 
-export const allSites = data => [...sites,...localRegistry(data)];
+export function allSites(data) {
+  const {hospitals, removed} = localRegistry(data);
+  return [...sites.filter(s => !removed.has(s.id)), ...hospitals];
+}
 export const localFederationKey = id => 'local-federation-'+id;

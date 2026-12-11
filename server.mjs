@@ -5,7 +5,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sites, diseases, labels, profile, seedCases, train, fedAvg, predictionDetails, metrics, validWeights, similarCases } from './model.mjs';
 import * as ui from './ui.mjs';
-import { allSites, independentPortal, localDoctor, localFederationKey, registeredHospitals, registrySchema } from './registry.mjs';
+import { allSites, independentPortal, localDoctor, localFederationKey, registeredHospitals, registrySchema, removedHospitalIds } from './registry.mjs';
 
 const mode = process.env.RARELINK_MODE ?? 'local';
 if (!['local','hosted'].includes(mode)) throw new Error('Set RARELINK_MODE to local or hosted.');
@@ -395,7 +395,8 @@ function saveContact(hospital,details) {
 }
 
 const validHospitalName=name=>name.length>=3 && name.length<=80 && !/[\x00-\x1f\x7f]/.test(name);
-const hospitalExists=name=>[...sites,...registeredHospitals(db)].some(peer=>peer.name.toLowerCase()===name.toLowerCase());
+const activeHospitals=()=>[...sites.filter(s=>!removedHospitalIds(db).has(s.id)),...registeredHospitals(db)];
+const hospitalExists=name=>activeHospitals().some(peer=>peer.name.toLowerCase()===name.toLowerCase());
 
 function createHospital(name,details,salt,hash,founder=null) {
   const slot=db.prepare('SELECT coalesce(max(slot),0)+1 AS slot FROM hospitals').get().slot;
@@ -725,12 +726,12 @@ async function portal(req,res) {
       return redirect(res,'/hospital-requests');
     }
     if (path==='/hospital-directory' && req.method==='GET') {
-      const hospitals=[...sites,...registeredHospitals(db)].map(hospital=>({...hospital,contact:readContact(hospital.id)}));
+      const hospitals=activeHospitals().map(hospital=>({...hospital,contact:readContact(hospital.id)}));
       return html(res,200,ui.hospitalDirectory(site,session,hospitals));
     }
     const hospitalContact=path.match(/^\/hospital-directory\/([a-z][a-z0-9]*)$/);
     if (hospitalContact && ['GET','POST'].includes(req.method)) {
-      const hospital=[...sites,...registeredHospitals(db)].find(peer=>peer.id===hospitalContact[1]);
+      const hospital=activeHospitals().find(peer=>peer.id===hospitalContact[1]);
       if (!hospital) return send(res,404,'Hospital not found.');
       if (req.method==='GET') {
         const saved=session.hospitalContactSaved===hospital.id;
@@ -748,6 +749,22 @@ async function portal(req,res) {
       const notice = session.notice;
       delete session.notice;
       return dashboard(res,session,notice);
+    }
+    if (req.method==='POST' && path==='/remove-hospital') {
+      if (session.role!=='admin') return send(res,403,'Administrator access required.');
+      const hospitalId=(input.hospitalId ?? '').trim();
+      const target=activeHospitals().find(h=>h.id===hospitalId);
+      if (!target) return send(res,404,'Hospital not found.');
+      tx(()=>{
+        if (sites.some(s=>s.id===hospitalId)) {
+          db.prepare('INSERT OR IGNORE INTO removed_hospitals VALUES (?)').run(hospitalId);
+        } else {
+          db.prepare('DELETE FROM hospitals WHERE id=?').run(hospitalId);
+        }
+        db.prepare('DELETE FROM hospital_contacts WHERE hospital=?').run(hospitalId);
+      });
+      session.notice='Hospital '+target.name+' removed.';
+      return redirect(res,'/');
     }
     if (req.method==='POST' && ['/round','/register-hospital','/register-viewer'].includes(path)) {
       if (session.role!=='admin') return send(res,403,'Administrator access required.');
@@ -774,11 +791,65 @@ async function portal(req,res) {
     if (session.username!=='doctor1') return send(res,403,'Hospital registration reviewer access required.');
     if (req.method==='GET') {
       const requests=db.prepare('SELECT id,username,display_name,email,department FROM doctor_requests ORDER BY id').all();
+      const doctors=db.prepare(`SELECT accounts.username,
+        coalesce(user_profiles.display_name, accounts.username) AS display_name,
+        coalesce(doctor_details.email, '') AS email,
+        coalesce(doctor_details.department, '') AS department
+        FROM accounts
+        LEFT JOIN user_profiles ON user_profiles.username=accounts.username
+        LEFT JOIN doctor_details ON doctor_details.username=accounts.username
+        ORDER BY accounts.username`).all();
       const notice=session.doctorRequestNotice;
       delete session.doctorRequestNotice;
-      return html(res,200,ui.doctorRequests(site,session,requests,notice));
+      return html(res,200,ui.doctorRequests(site,session,requests,notice,doctors));
     }
     if (req.method!=='POST') return send(res,405,'Method not allowed.');
+    if (input.action==='add') {
+      const username=(input.username ?? '').trim().toLowerCase();
+      const displayName=(input.display_name ?? '').trim();
+      const email=(input.email ?? '').trim();
+      const department=(input.department ?? '').trim();
+      const password=input.password ?? '';
+      let error='';
+      if (!/^[a-z][a-z0-9_-]{2,29}$/.test(username)) error='Choose a doctor username of 3–30 letters, numbers, underscores or hyphens.';
+      else if (password.length<8 || password.length>200) error='Choose a password of 8–200 characters.';
+      else if (displayName.length>60 || /[\u0000-\u001f\u007f]/.test(displayName)) error='Display name must be 60 characters or fewer.';
+      else if (email && (email.length>120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) error='Enter a valid work email address.';
+      else if (department.length>80 || /[\u0000-\u001f\u007f]/.test(department)) error='Department must be 80 characters or fewer.';
+      else if (db.prepare('SELECT 1 FROM accounts WHERE username=?').get(username) ||
+        db.prepare('SELECT 1 FROM doctor_requests WHERE username=?').get(username)) error='That doctor username already exists.';
+      if (error) {
+        session.doctorRequestNotice=error;
+        return redirect(res,'/doctor-requests');
+      }
+      const salt=entropy();
+      const hash=scryptSync(password,salt,64).toString('hex');
+      tx(()=>{
+        db.prepare('INSERT INTO accounts VALUES (?,?,?)').run(username,salt,hash);
+        if (displayName) db.prepare('INSERT INTO user_profiles VALUES (?,?)').run(username,displayName);
+        if (email || department) db.prepare('INSERT INTO doctor_details VALUES (?,?,?)').run(username,email,department);
+      });
+      session.doctorRequestNotice='Doctor '+username+' added.';
+      return redirect(res,'/doctor-requests');
+    }
+    if (input.action==='delete') {
+      const targetUsername=(input.username ?? '').trim().toLowerCase();
+      if (!targetUsername || targetUsername==='doctor1') return send(res,403,'Cannot delete the hospital administrator account.');
+      const existing=db.prepare('SELECT 1 FROM accounts WHERE username=?').get(targetUsername);
+      if (!existing) return send(res,404,'Doctor not found.');
+      tx(()=>{
+        db.prepare('UPDATE cases SET doctor=NULL WHERE doctor=?').run(targetUsername);
+        db.prepare('DELETE FROM case_reports WHERE reporter=?').run(targetUsername);
+        db.prepare('DELETE FROM saved_references WHERE username=?').run(targetUsername);
+        db.prepare('DELETE FROM optional_doctor_profiles WHERE username=?').run(targetUsername);
+        db.prepare('DELETE FROM doctor_details WHERE username=?').run(targetUsername);
+        db.prepare('DELETE FROM user_profiles WHERE username=?').run(targetUsername);
+        db.prepare('DELETE FROM accounts WHERE username=?').run(targetUsername);
+      });
+      for (const [token,s] of sessions) if (s.username===targetUsername) sessions.delete(token);
+      session.doctorRequestNotice='Doctor '+targetUsername+' removed.';
+      return redirect(res,'/doctor-requests');
+    }
     const requestId=Number(input.requestId);
     if (!Number.isSafeInteger(requestId) || requestId<1 || !['approve','reject'].includes(input.action)) return send(res,404,'Request not found.');
     const request=db.prepare('SELECT * FROM doctor_requests WHERE id=?').get(requestId);

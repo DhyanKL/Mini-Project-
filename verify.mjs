@@ -606,6 +606,43 @@ try {
   assert.match(hospitalLogin.html, /Doctor sign in/);
   assert.doesNotMatch(hospitalLogin.html, /\/login\?role=viewer|role-hidden/);
   console.log('PASS role-based login selector and viewer disclaimer');
+
+  // Hospital admin adds and deletes doctors; Coordinator admin removes a hospital
+  const managePage = await hit('cedar', '/doctor-requests', cedarDoc1);
+  assert.match(managePage.html, /Add a doctor/);
+  assert.equal((await hit('cedar', '/doctor-requests', post(cedarDoc1, csrf(managePage.html), {
+    action: 'add',
+    username: 'dr_added',
+    display_name: 'Dr. Added Demo',
+    email: 'added@example.test',
+    department: 'Pediatrics',
+    password: 'AddedDoctor8',
+  }))).status, 303);
+  const addedLogin = await login('cedar', 'dr_added', 'AddedDoctor8');
+  assert.match((await hit('cedar', '/profile', addedLogin)).html, /Dr\. Added Demo/);
+  const manageAfterAdd = await hit('cedar', '/doctor-requests', cedarDoc1);
+  assert.match(manageAfterAdd.html, /dr_added/);
+  assert.equal((await hit('cedar', '/doctor-requests', post(cedarDoc1, csrf(manageAfterAdd.html), {
+    action: 'delete',
+    username: 'doctor1',
+  }))).status, 403);
+  assert.equal((await hit('cedar', '/doctor-requests', post(cedarDoc1, csrf(manageAfterAdd.html), {
+    action: 'delete',
+    username: 'dr_added',
+  }))).status, 303);
+  await assert.rejects(login('cedar', 'dr_added', 'AddedDoctor8'));
+
+  const coordDash = await hit('coord', '/', adminAfter);
+  assert.match(coordDash.html, /action="\/remove-hospital"/);
+  assert.equal((await hit('coord', '/remove-hospital', post(viewerAfter, csrf((await hit('coord', '/profile', viewerAfter)).html), {
+    hospitalId: 'hospital3',
+  }))).status, 403);
+  assert.equal((await hit('coord', '/remove-hospital', post(adminAfter, csrf(coordDash.html), {
+    hospitalId: 'hospital3',
+  }))).status, 303);
+  const coordDirAfter = await hit('coord', '/hospital-directory', adminAfter);
+  assert.doesNotMatch(coordDirAfter.html, /\/hospital-directory\/hospital3/);
+  console.log('PASS coordinator admin can add/remove hospitals and hospital admin can add/delete doctors');
 } finally {
   await Promise.all([...processes.keys()].map(stop));
   await rm(data,{recursive:true,force:true,maxRetries:4,retryDelay:150});

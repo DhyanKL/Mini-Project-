@@ -17,7 +17,7 @@ export function page(site, title, content, session, current, search='') {
     '<a '+(current==='references'?'aria-current="page" ':'')+'href="/references">Case references</a>'+
     (session ? '<a '+(current==='saved'?'aria-current="page" ':'')+'href="/saved">Saved cases</a>'+
       (site.id === 'coord' ? '<a href="/">Dashboard</a><a '+(current==='directory'?'aria-current="page" ':'')+'href="/hospital-directory">Hospital directory</a>' : '<a '+(current==='new'?'aria-current="page" ':'')+'href="/">New case</a><a '+(current==='evaluate'?'aria-current="page" ':'')+'href="/evaluate">Evaluate symptoms</a><a '+(current==='records'?'aria-current="page" ':'')+'href="/records">Local cases</a>'+
-        (!site.independent && session.username==='doctor1'?'<a '+(current==='doctor-requests'?'aria-current="page" ':'')+'href="/doctor-requests">Doctor requests</a>':''))+
+        (!site.independent && session.username==='doctor1'?'<a '+(current==='doctor-requests'?'aria-current="page" ':'')+'href="/doctor-requests">Manage doctors</a>':''))+
       '' : '')+
     '<a '+(current==='options'?'aria-current="page" ':'')+'href="/options">All options</a><a href="/about">About the model</a></nav></div></div></header><main class="shell">'+content+'</main><footer class="shell">RareLink · Federated learning academic demonstration <span>Fictional data only · Not a medical diagnosis</span></footer></body></html>';
 }
@@ -232,14 +232,37 @@ export function doctorRegistration(site,token,draft={},error='',submitted=false)
     (submitted || site.independent?'':'<div class="actions"><a class="back" href="'+esc(site.independentUrl)+'">Register independently</a><a class="back" href="'+esc(site.registrationUrl)+'?as=doctor">My hospital isn’t listed</a></div>'),null);
 }
 
-export function doctorRequests(site,session,requests,notice) {
+export function doctorRequests(site,session,requests,notice,doctors=[]) {
+  const addForm='<section class="panel section"><h2>Add a doctor</h2><p>Create a doctor account directly for '+esc(site.name)+'.</p>'+
+    '<form class="management-form" method="post">'+csrf(session.token)+'<input type="hidden" name="action" value="add">'+
+    '<div class="form-grid">'+
+    '<label>Username<input name="username" required minlength="3" maxlength="30" autocomplete="off" placeholder="e.g. dr_asha"></label>'+
+    '<label>Display name<input name="display_name" maxlength="60" placeholder="e.g. Dr. Asha"></label>'+
+    '<label>Work email<input name="email" type="email" maxlength="120"></label>'+
+    '<label>Department<input name="department" maxlength="80"></label>'+
+    '<label>Initial password<input name="password" type="password" required minlength="8" maxlength="200" autocomplete="new-password"></label>'+
+    '</div><button class="primary">Add doctor</button></form></section>';
+  const doctorRows=doctors.map(d=>{
+    const removeAction=d.username==='doctor1'
+      ? '<span class="pill online">Hospital admin</span>'
+      : '<details class="delete-case"><summary aria-label="Delete doctor '+esc(d.username)+'">Delete</summary><form method="post">'+csrf(session.token)+
+        '<input type="hidden" name="action" value="delete"><input type="hidden" name="username" value="'+esc(d.username)+'">'+
+        '<p>Remove doctor '+esc(d.username)+'?</p><button class="secondary">Confirm delete</button></form></details>';
+    return '<tr><td><strong>'+esc(d.display_name)+'</strong><br><span class="muted">'+esc(d.username)+'</span></td>'+
+      '<td>'+esc(d.department || '—')+'</td><td>'+esc(d.email || '—')+'</td><td>'+removeAction+'</td></tr>';
+  }).join('');
+  const doctorList='<section class="panel section"><h2>Hospital doctors</h2>'+
+    (doctors.length ? '<div class="table-scroll"><table><thead><tr><th scope="col">Doctor</th><th scope="col">Department</th><th scope="col">Email</th><th scope="col">Actions</th></tr></thead><tbody>'+doctorRows+'</tbody></table></div>'
+      : '<p>No doctors registered.</p>')+'</section>';
   const cards=requests.map(request=>'<section class="panel section"><h2>'+esc(request.display_name)+'</h2>'+
     '<dl class="reference-findings contact-summary"><dt>Username</dt><dd>'+esc(request.username)+'</dd><dt>Work email</dt><dd>'+esc(request.email)+'</dd>'+
     (request.department?'<dt>Department</dt><dd>'+esc(request.department)+'</dd>':'')+'</dl>'+
     '<form class="actions" method="post">'+csrf(session.token)+'<input type="hidden" name="requestId" value="'+request.id+'">'+
     '<button class="primary" name="action" value="approve">Approve doctor</button><button class="secondary" name="action" value="reject">Reject request</button></form></section>').join('');
-  return page(site,'Doctor requests','<section class="hero compact"><h1>Doctor requests</h1><p>Review requests for '+esc(site.name)+'.</p></section>'+
-    (notice?'<div class="notice" role="status">'+esc(notice)+'</div>':'')+(cards || '<section class="panel section"><h2>No pending doctor requests</h2></section>'),session,'doctor-requests');
+  return page(site,'Manage doctors','<section class="hero compact"><h1>Manage doctors</h1><p>Add or remove doctors and review registration requests for '+esc(site.name)+'.</p></section>'+
+    (notice?'<div class="notice" role="status">'+esc(notice)+'</div>':'')+
+    addForm+doctorList+
+    '<section class="panel section"><h2>Pending doctor requests</h2>'+(cards || '<p>No pending doctor requests.</p>')+'</section>',session,'doctor-requests');
 }
 
 export function hospitalRequests(site,session,requests,notice) {
@@ -542,8 +565,11 @@ export function dashboard(site,session,state,metric,history,status,message,hoste
     (message ? '<div class="notice" role="status">'+esc(message)+'</div>' : '')+
     '<div class="grid stats"><div class="panel"><span>Hospitals online</span><strong>'+status.filter(s=>s.online).length+' / '+status.length+'</strong></div><div class="panel"><span>Completed rounds</span><strong>'+state.version+'</strong></div><div class="panel"><span>Samples in last round</span><strong>'+(last?.count ?? '—')+'</strong></div></div>'+
     cases+
-    '<section class="panel section anchor-section" id="dashboard-hospitals"><div class="section-heading"><h2>Participating hospitals</h2><a href="/hospital-directory">Hospital directory →</a></div><div class="table-scroll"><table><thead><tr><th scope="col">Hospital</th><th scope="col">Status</th><th scope="col">Local samples</th><th scope="col">Last round</th></tr></thead><tbody>'+
-    status.map(s=>'<tr><td>'+esc(s.name)+(!hosted && s.port>8300?' <a href="http://127.0.0.1:'+s.port+'/login">Open portal</a>':'')+'</td><td><span class="pill '+(s.online?'online':'')+'">'+(s.online?'Online':s.pending?'Pending provisioning':'Unavailable')+'</span></td><td>'+(s.count ?? '—')+'</td><td>'+(last?.updates.find(u=>u.id===s.id)?.count ?? '—')+'</td></tr>').join('')+'</tbody></table></div></section>'+
+    '<section class="panel section anchor-section" id="dashboard-hospitals"><div class="section-heading"><h2>Participating hospitals</h2><a href="/hospital-directory">Hospital directory →</a></div><div class="table-scroll"><table><thead><tr><th scope="col">Hospital</th><th scope="col">Status</th><th scope="col">Local samples</th><th scope="col">Last round</th>'+(isAdmin?'<th scope="col">Actions</th>':'')+'</tr></thead><tbody>'+
+    status.map(s=>{
+      const removeCol=isAdmin?'<td><details class="delete-case"><summary aria-label="Remove '+esc(s.name)+'">Remove</summary><form method="post" action="/remove-hospital">'+csrf(session.token)+'<input type="hidden" name="hospitalId" value="'+esc(s.id)+'"><p>Remove '+esc(s.name)+' from active federation?</p><button class="secondary">Confirm remove</button></form></details></td>':'';
+      return '<tr><td>'+esc(s.name)+(!hosted && s.port>8300?' <a href="http://127.0.0.1:'+s.port+'/login">Open portal</a>':'')+'</td><td><span class="pill '+(s.online?'online':'')+'">'+(s.online?'Online':s.pending?'Pending provisioning':'Unavailable')+'</span></td><td>'+(s.count ?? '—')+'</td><td>'+(last?.updates.find(u=>u.id===s.id)?.count ?? '—')+'</td>'+removeCol+'</tr>';
+    }).join('')+'</tbody></table></div></section>'+
     '<section class="dashboard-section anchor-section" id="dashboard-model"><h2>Model results</h2><div class="dashboard-columns model-columns"><section class="panel section"><h3>Synthetic holdout evaluation</h3><p>400 separately generated records. Inconclusive results count as misses for the true target class.</p><div class="table-scroll"><table><thead><tr><th scope="col">Disease</th><th scope="col">Support</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead><tbody>'+
     metric.map(m=>'<tr><td>'+m.label+'</td><td>'+m.support+'</td><td>'+percent(m.precision)+'</td><td>'+percent(m.recall)+'</td><td>'+percent(m.f1)+'</td></tr>').join('')+'</tbody></table></div></section>'+
     '<section class="panel section"><h3>Round history</h3><div class="table-scroll"><table><thead><tr><th scope="col">Version</th><th scope="col">Completed (UTC)</th><th scope="col">Hospitals</th><th scope="col">Samples</th></tr></thead><tbody>'+
