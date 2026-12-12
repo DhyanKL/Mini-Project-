@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -25,7 +26,7 @@ async function hit(id,path,{cookies=[],fields}={}) {
 }
 
 async function start(id) {
-  const child = spawn(process.execPath,['server.mjs',id],{stdio:['ignore','ignore','inherit'],
+  const child = spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url)),id],{stdio:['ignore','ignore','inherit'],
     env:{...process.env,RARELINK_MODE:'local',RARELINK_DATA:data,RARELINK_PORT_OFFSET:String(portOffset)}});
   processes.set(id,child);
   for (let attempt=0;attempt<80;attempt++) {

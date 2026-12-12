@@ -1,4 +1,4 @@
-import { diseases, fields, labels, labs } from './model.mjs';
+import { diseases, fields, labels, labs } from '../backend/model.mjs';
 
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);

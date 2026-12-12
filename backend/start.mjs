@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { setTimeout as wait } from 'node:timers/promises';
 import { allSites, independentPortal } from './registry.mjs';
 
-const root = fileURLToPath(new URL('.',import.meta.url));
+const root = fileURLToPath(new URL('../',import.meta.url));
 const directory = process.env.RARELINK_DATA ?? 'data';
 process.chdir(root);
 const children = new Map();
@@ -18,7 +18,7 @@ function stop(code=0) {
 
 function spawnService(id) {
   if (stopping || children.has(id)) return null;
-  const child = spawn(process.execPath,['server.mjs',id],{
+  const child = spawn(process.execPath,['backend/server.mjs',id],{
     cwd:root,stdio:'inherit',env:{...process.env,RARELINK_MODE:'local',RARELINK_DATA:directory,RARELINK_PORT_OFFSET:'0',RARELINK_MANAGED:'1'},
   });
   children.set(id, child);

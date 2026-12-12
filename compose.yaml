@@ -5,7 +5,7 @@ x-rarelink: &rarelink
 services:
   coord:
     <<: *rarelink
-    command: ["server.mjs", "coord"]
+    command: ["backend/server.mjs", "coord"]
     environment:
       RARELINK_MODE: hosted
       RARELINK_DATA: /state
@@ -28,7 +28,7 @@ services:
       retries: 4
   cedar:
     <<: *rarelink
-    command: ["server.mjs", "cedar"]
+    command: ["backend/server.mjs", "cedar"]
     environment:
       RARELINK_MODE: hosted
       RARELINK_DATA: /state
@@ -47,7 +47,7 @@ services:
       retries: 4
   lakeside:
     <<: *rarelink
-    command: ["server.mjs", "lakeside"]
+    command: ["backend/server.mjs", "lakeside"]
     environment:
       RARELINK_MODE: hosted
       RARELINK_DATA: /state
@@ -66,7 +66,7 @@ services:
       retries: 4
   sunrise:
     <<: *rarelink
-    command: ["server.mjs", "sunrise"]
+    command: ["backend/server.mjs", "sunrise"]
     environment:
       RARELINK_MODE: hosted
       RARELINK_DATA: /state
@@ -85,7 +85,7 @@ services:
       retries: 4
   independent:
     <<: *rarelink
-    command: ["server.mjs", "independent"]
+    command: ["backend/server.mjs", "independent"]
     environment:
       RARELINK_MODE: hosted
       RARELINK_DATA: /state

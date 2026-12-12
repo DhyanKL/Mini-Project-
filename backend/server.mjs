@@ -5,7 +5,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { sites, diseases, labels, profile, seedCases, train, fedAvg, predictionDetails, metrics, validWeights, similarCases } from './model.mjs';
-import * as ui from './ui.mjs';
+import * as ui from '../frontend/ui.mjs';
 import { allSites, independentPortal, localDoctor, localFederationKey, registeredHospitals, registrySchema, removedHospitalIds } from './registry.mjs';
 
 const mode = process.env.RARELINK_MODE ?? 'local';
@@ -29,7 +29,7 @@ const independentUrl=isIndependent ? '/register-doctor' :
   (hosted?'https://'+process.env.INDEPENDENT_HOST:'http://127.0.0.1:'+(independentPortal.port+portOffset))+'/register-doctor';
 const site={...member,registrationUrl,doctorLoginUrl,independentUrl,hosted};
 const demo = JSON.parse(readFileSync(new URL('./demo-checkpoint.json',import.meta.url)));
-const css = readFileSync(new URL('./style.css',import.meta.url));
+const css = readFileSync(new URL('../frontend/style.css',import.meta.url));
 if (demo.version !== 0 || !validWeights(demo.weights)) throw new Error('Invalid bundled demo checkpoint.');
 const data = resolve(dataRoot, id);
 mkdirSync(data,{recursive:true});

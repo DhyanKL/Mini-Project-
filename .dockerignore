@@ -1,8 +1,10 @@
 *
 !Dockerfile
-!model.mjs
-!registry.mjs
-!server.mjs
-!ui.mjs
-!style.css
-!demo-checkpoint.json
+!frontend/
+!frontend/ui.mjs
+!frontend/style.css
+!backend/
+!backend/server.mjs
+!backend/model.mjs
+!backend/registry.mjs
+!backend/demo-checkpoint.json
