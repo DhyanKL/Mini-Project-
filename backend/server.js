@@ -3,9 +3,8 @@
 const http = require('node:http');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-
-const child = spawn(process.execPath, [path.join(__dirname, 'backend', 'start.mjs')], {
-  cwd: __dirname,
+const child = spawn(process.execPath, [path.join(__dirname, 'start.mjs')], {
+  cwd: path.join(__dirname, '..'),
   stdio: 'inherit',
   env: process.env,
 });
